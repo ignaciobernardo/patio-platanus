@@ -18,7 +18,8 @@ def arg(name, default, n=1, cast=str):
 MODE = arg("--mode", "preview")
 RES = arg("--res", [1280, 720] if MODE == "preview" else [2560, 1440], 2, int)
 SAMPLES = arg("--samples", 96 if MODE == "preview" else 768, 1, int)
-SHOT = arg("--shot", "wide")
+FILM_KEY = arg("--film", "")
+SHOT = {"1_cartel": "cartel", "2_patio": "wide", "3_cowork": "cowork", "4_mesa": "mesa", "5_detalle": "mesa", "6_hoja": "hoja"}.get(FILM_KEY) or arg("--shot", "wide")
 NAME = arg("--name", ("preview_" if MODE == "preview" else "") + SHOT)
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 A = lambda *p: os.path.join(ROOT, "assets", *p)
@@ -271,22 +272,62 @@ def monitor(loc, rz, on=False):
     box("m_screen", (0, -0.016, 0.3), (0.59, 0.002, 0.34), m_screen_on if on else m_screen_off, bevel=0, parent=e)
     box("m_neck", (0, 0.03, 0.12), (0.05, 0.03, 0.24), M["alu"], bevel=0.004, parent=e)
     box("m_foot", (0, 0.03, 0.006), (0.24, 0.18, 0.012), M["alu"], bevel=0.004, parent=e)
-desk_h = asset("metal_office_desk")["height"]
-for row, dx in enumerate((W + 1.35, W + 3.9)):
-    k = 0
+# The cowork as in the user's photos: long white benches with people facing each other, black monitors back to back down
+# the middle, black mesh task chairs on castors, warm LED lines along the ceiling. At night most of it is dark.
+y = Y1 - 1.5
+for row in range(2):                                           # (keeps the scene's random sequence where it was before this room was rebuilt)
     y = Y1 - 1.5
     while y > Y0 + 1.5:
-        rz = math.pi / 2 if row == 0 else -math.pi / 2
-        place("metal_office_desk", (dx, y, 0), rz + rnd.uniform(-0.02, 0.02))
-        side = 1 if row == 0 else -1
-        place("modern_arm_chair_01", (dx - side * rnd.uniform(0.75, 1.0), y + rnd.uniform(-0.25, 0.25), 0), -rz * 1.0 + math.pi + rnd.uniform(-0.9, 0.9))
-        monitor((dx + side * 0.18, y + rnd.uniform(-0.2, 0.2), desk_h), -side * math.pi / 2 + rnd.uniform(-0.12, 0.12), on=(row == 0 and k in (1, 4, 6)) or (row == 1 and k == 3))
-        if rnd.random() < 0.5: place("classic_laptop", (dx - side * 0.1, y + rnd.choice((-0.5, 0.5)), desk_h), rnd.uniform(0, 6.28))
-        y -= 1.9; k += 1
-for dx in (W + 1.6, W + 4.2):
-    for y in (-7.0, -2.2, 2.6, 6.6):
-        place("mounted_fluorescent_lights", (dx, y, H + 0.1 - asset("mounted_fluorescent_lights")["height"]), math.pi / 2)
-box("office_glow", (W + 4.2, 6.6, H + 0.0), (0.1, 1.1, 0.02), emit("tube_on", (0.62, 0.82, 1.0), 30.0), bevel=0)      # one tube left on at the back
+        for _ in range(6): rnd.uniform(0, 1)
+        if rnd.random() < 0.5: rnd.choice((-0.5, 0.5)); rnd.uniform(0, 6.28)
+        y -= 1.9
+crnd = random.Random(7)
+m_white = flat("bench_white", (0.82, 0.81, 0.78), 0.42); m_leg = flat("bench_leg", (0.7, 0.7, 0.69), 0.4, metal=0.6)
+m_mesh = flat("chair_mesh", (0.02, 0.02, 0.022), 0.75); m_seat = flat("chair_seat", (0.03, 0.03, 0.033), 0.9)
+DESK_H = 0.74
+def task_chair(x, y, rz):
+    e = link(bpy.data.objects.new("task_chair", None)); e.location = (x, y, 0); e.rotation_euler.z = rz   # faces +y before turning
+    for k in range(5):
+        an = 2 * math.pi * k / 5 + 0.3
+        box("c_spoke", (0.15 * math.cos(an), 0.15 * math.sin(an), 0.075), (0.3, 0.035, 0.03), M["black_plastic"], bevel=0.004, parent=e, rz=an)
+        cyl("c_wheel", (0.29 * math.cos(an), 0.29 * math.sin(an), 0.03), 0.028, 0.04, M["black_plastic"], segs=12, parent=e).rotation_euler = (math.pi / 2, 0, an)
+    cyl("c_column", (0, 0, 0.26), 0.022, 0.36, M["alu"], segs=12, parent=e)
+    box("c_seat", (0, 0.0, 0.47), (0.47, 0.46, 0.06), m_seat, bevel=0.02, parent=e)
+    back = box("c_back", (0, -0.24, 0.8), (0.44, 0.03, 0.5), m_mesh, bevel=0.012, parent=e); back.rotation_euler.x = -0.14
+    box("c_spine", (0, -0.25, 0.56), (0.06, 0.03, 0.22), M["black_plastic"], bevel=0.004, parent=e)
+    for sx in (-0.27, 0.27):
+        box("c_arm_post", (sx, -0.04, 0.58), (0.03, 0.04, 0.2), M["black_plastic"], bevel=0.004, parent=e)
+        box("c_arm", (sx, 0.0, 0.69), (0.05, 0.24, 0.025), M["black_plastic"], bevel=0.008, parent=e)
+def slab_laptop(x, y, rz, open_=True):
+    e = link(bpy.data.objects.new("laptop", None)); e.location = (x, y, DESK_H); e.rotation_euler.z = rz
+    box("l_base", (0, 0, 0.007), (0.31, 0.215, 0.014), M["alu"], bevel=0.004, parent=e)
+    if open_:
+        lid = box("l_lid", (0, 0.125, 0.105), (0.31, 0.008, 0.2), M["alu"], bevel=0.003, parent=e); lid.rotation_euler.x = -0.28
+        scr = box("l_screen", (0, 0.119, 0.105), (0.29, 0.002, 0.18), m_screen_off, bevel=0, parent=e); scr.rotation_euler.x = -0.28
+    else: box("l_lid", (0, 0, 0.018), (0.31, 0.215, 0.008), M["alu"], bevel=0.003, parent=e)
+BENCH = 3.4                                                    # one bench: 3.4 m long, 1.5 m deep, three seats a side
+for row, dx in enumerate((W + 1.75, W + 4.6)):
+    y = Y1 - 2.4; k = 0
+    while y - BENCH / 2 > Y0 + 0.6:
+        box("bench_top", (dx, y, DESK_H - 0.015), (1.5, BENCH, 0.03), m_white, bevel=0.004)
+        for sx in (-0.68, 0.68):
+            for sy in (-BENCH / 2 + 0.08, BENCH / 2 - 0.08): box("bench_leg", (dx + sx, y + sy, (DESK_H - 0.03) / 2), (0.05, 0.05, DESK_H - 0.03), m_leg, bevel=0.004)
+        box("bench_rail", (dx, y, DESK_H - 0.07), (0.04, BENCH - 0.2, 0.06), m_leg, bevel=0.004)
+        for j in range(3):
+            sy = y + (j - 1) * 1.1
+            for side in (-1, 1):                               # side -1 sits towards the patio's glazing
+                if crnd.random() < 0.82: monitor((dx + side * 0.2, sy + crnd.uniform(-0.12, 0.12), DESK_H), -side * math.pi / 2 + crnd.uniform(-0.1, 0.1), on=(row == 0 and side == 1 and (k, j) in ((0, 1), (2, 0), (3, 2))) or (row == 1 and (k, j, side) == (1, 1, -1)))
+                pushed = crnd.random() < 0.55
+                task_chair(dx + side * (0.92 if pushed else crnd.uniform(1.05, 1.35)), sy + crnd.uniform(-0.18, 0.18), (-math.pi / 2 if side == 1 else math.pi / 2) + crnd.uniform(-0.2, 0.2) * (1 if pushed else 4))
+                if crnd.random() < 0.3: slab_laptop(dx + side * 0.5, sy + crnd.uniform(-0.3, 0.3), (math.pi / 2 if side == 1 else -math.pi / 2) + crnd.uniform(-0.3, 0.3), open_=crnd.random() < 0.6)
+        y -= BENCH + 0.9; k += 1
+# warm LED lines: a recessed channel along each wall-ceiling corner and one down the middle. The camera sees them glowing softly,
+# and only the far one is left on enough to light the room, so the patio stays lit by the sign.
+m_led_dim = emit("led_dim", (1.0, 0.72, 0.42), 0.6); m_led_on = emit("led_on", (1.0, 0.72, 0.42), 14.0)
+for dx in (W + 0.5, W + 3.2, W + 6.1):
+    box("led_channel", (dx, YC, H + 0.085), (0.06, LEN - 0.6, 0.03), M["alu"], bevel=0)
+    box("led_line", (dx, YC, H + 0.068), (0.035, LEN - 0.7, 0.006), m_led_dim, bevel=0)
+box("led_on", (W + 6.1, Y1 - 4.0, H + 0.062), (0.035, 6.0, 0.006), m_led_on, bevel=0)
 
 # pergola: timber joists across the patio, purlins over them, dry branches tangled on top
 JZ = 3.36
@@ -595,7 +636,11 @@ SHOTS = {
     "hoja":   ((-1.3978, -5.1718, 1.8050000000000002), (-1.2164, -5.1351, 0.755), 45.0, 2.8, (-1.2164, -5.1351, 0.755)),
     "cowork": ((-1.9, -1.5, 1.35), (3.2, 4.5, 1.2), 40.0, 2.8, (2.45, 0.6, 1.4)),
 }
+# The film: six moves, each on the set-up of one of the shots above.  name: (set-up, frames, lens, f-stop)
+FILM = {"1_cartel": ("cartel", 60, 70.0, 2.8), "2_patio": ("wide", 84, 30.0, 2.8), "3_cowork": ("cowork", 60, 40.0, 2.8),
+        "4_mesa": ("mesa", 72, 28.0, 2.0), "5_detalle": ("mesa", 60, 85.0, 1.8), "6_hoja": ("hoja", 72, 45.0, 2.8)}
 pos, look, lens, fstop, focus = SHOTS[SHOT]
+if FILM_KEY: lens, fstop = FILM[FILM_KEY][2], FILM[FILM_KEY][3]
 cam_d = bpy.data.cameras.new("cam"); cam = link(bpy.data.objects.new("cam", cam_d)); scene.camera = cam
 cam_d.sensor_width = 36.0; cam_d.lens = arg("--lens", lens, 1, float); cam.location = pos
 cam.rotation_euler = (Vector(look) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
@@ -788,6 +833,44 @@ if SHOT == "info":                                             # where each card
         zones.append({"card": face, "poly": [[round(q.x, 4), round(1 - q.y, 4)] for q in pts]})
     json.dump(zones, open(os.path.join(ROOT, "web", "info_cards_v.json" if RES[1] > RES[0] else "info_cards.json"), "w"))
 ANIM = arg("--anim", 0, 1, int); SWAY = arg("--sway", 1.0, 1, float)
+if FILM_KEY:
+    # One move per shot, slow and in one direction, eased at both ends, with a few millimetres of hand-held life on top.
+    # Each entry gives where the camera is, what it looks at and what is sharp, at the start and at the end.
+    V = Vector; P, L, F = V(pos), V(look), V(focus)
+    fwd = (L - P).normalized(); right = fwd.cross(V((0, 0, 1))).normalized()
+    nw = near.matrix_world
+    if FILM_KEY == "1_cartel": mv = (P - V((0, 0, 0.05)), P, L, L, P + fwd * 1.3, F)                 # out of focus, then the tubes snap sharp while the camera rises
+    elif FILM_KEY == "2_patio": mv = (P, P + V((-0.1, 0.4, 0)), L, L, F, F)                          # a slow push towards the near table
+    elif FILM_KEY == "3_cowork": mv = (P - right * 0.125, P + right * 0.125, L, L, F, F)             # sideways along the glass
+    elif FILM_KEY == "4_mesa": mv = (P - right * 0.075 + V((0, 0, -0.04)), P + right * 0.075 + V((0, 0, -0.04)), L, L, F, F)   # sliding just above the felt
+    elif FILM_KEY == "5_detalle":
+        glass_p = nw @ V((-0.5, -0.3, 0.80)); chips = [o.matrix_world.translation for o in near.children_recursive if o.name.startswith("chip")]
+        chip_p = min(chips, key=lambda c: (c - glass_p).length + (10 if (c - glass_p).length < 0.12 else 0))   # the nearest stack that is not right against the glass
+        mid = (glass_p + chip_p) / 2; side = (chip_p - glass_p); side.z = 0; side.normalize(); back = V((0, 0, 1)).cross(side)
+        if (back.dot(V((0, 8, 0)) - mid)) > 0: back = -back                                          # camera on the side away from the sign, so the sign is the blur behind
+        cp = mid + back * 0.62 + V((0, 0, 0.10))
+        mv = (cp, cp + side * 0.02, mid + V((0, 0, 0.01)), mid + V((0, 0, 0.01)), glass_p, chip_p)   # rack focus from the glass to the chips
+    elif FILM_KEY == "6_hoja": mv = (P + V((0, 0, 0.2)), P, L, L, F, F)                              # down towards the sheet
+    N = FILM[FILM_KEY][1]; out = os.path.join(ROOT, "renders", NAME); os.makedirs(out, exist_ok=True)
+    scene.render.use_persistent_data = True; scene.render.use_motion_blur = True; scene.render.motion_blur_shutter = 0.5
+    scene.render.image_settings.file_format = "PNG"; scene.render.image_settings.color_depth = "16"
+    ease = lambda t: t * t * (3 - 2 * t)
+    def pose(f):
+        t = f / (N - 1); e = ease(t); ef = ease(min(1.0, t / 0.6)) if FILM_KEY in ("1_cartel", "5_detalle") else e   # focus pulls finish early and hold
+        sh = V((0.0022 * math.sin(t * 9.1 + 1.0) + 0.0012 * math.sin(t * 23.0), 0.0015 * math.sin(t * 7.3 + 2.0), 0.0020 * math.sin(t * 11.7 + 0.5) + 0.0010 * math.sin(t * 29.0)))
+        p = mv[0].lerp(mv[1], e) + sh; l = mv[2].lerp(mv[3], e); fo = mv[4].lerp(mv[5], ef)
+        return p, (l - p).to_track_quat("-Z", "Y").to_euler(), max(0.05, (fo - p).dot((l - p).normalized()))
+    B0 = 200                                                   # after the card-dealing keys, so the board is already down
+    scene.frame_start = B0; scene.frame_end = B0 + N - 1
+    for f in range(N):                                         # keyframed, so the motion blur knows where the camera is going
+        p, r, d = pose(f); cam.location = p; cam.rotation_euler = r; cam_d.dof.focus_distance = d
+        cam.keyframe_insert("location", frame=B0 + f); cam.keyframe_insert("rotation_euler", frame=B0 + f); cam_d.dof.keyframe_insert("focus_distance", frame=B0 + f)
+    ONLY = arg("--frame", -1, 1, int)
+    for f in (range(N) if ONLY < 0 else [ONLY]):
+        fp = os.path.join(out, f"{f:04d}.png")
+        if os.path.exists(fp): continue
+        scene.frame_set(B0 + f); scene.render.filepath = fp; bpy.ops.render.render(write_still=True); print("WROTE", fp, flush=True)
+    argv.append("--norender"); ANIM = 0
 if "--deal" in argv:
     out = os.path.join(ROOT, "renders", NAME); os.makedirs(out, exist_ok=True)
     scene.render.use_persistent_data = True; scene.render.use_motion_blur = True; scene.render.motion_blur_shutter = 0.5

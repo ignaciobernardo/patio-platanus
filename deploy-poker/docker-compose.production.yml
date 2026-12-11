@@ -19,7 +19,6 @@ services:
       dockerfile: Dockerfile.api
     container_name: poker-api
     restart: unless-stopped
-    env_file: [.env]            # ADMIN_TOKEN=...  (solo en swiss; sin él, /admin no existe)
     volumes: [poker-data:/data]
     networks: [npm]
     logging: *log

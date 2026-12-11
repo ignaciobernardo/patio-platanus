@@ -12,6 +12,9 @@ head = '''<link rel="icon" href="favicon.svg" />
 <meta property="og:image" content="https://poker.platan.us/og.png" />
 <meta name="twitter:card" content="summary_large_image" />'''
 a = '<link rel="icon" href="data:," />'; assert a in s
-open("deploy-poker/site/index.html", "w").write(s.replace(a, head))
+import re, time
+v = time.strftime("%m%d%H%M")                                  # a stamp on every asset URL: images are cached for a day, here and at Cloudflare
+s = re.sub(r'\.(jpg|json|webm|mp4|m4a|css|js|svg)(["`])', lambda m: f'.{m.group(1)}?v={v}{m.group(2)}', s.replace(a, head))
+open("deploy-poker/site/index.html", "w").write(s)
 P
 du -sh "$D" | cut -f1

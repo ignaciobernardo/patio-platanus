@@ -1,13 +1,31 @@
 // node --test api/   (in-memory database, random port)
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-process.env.DB_PATH = ":memory:"; process.env.ADMIN_TOKEN = "clave-de-prueba";
-const { servidor, validar } = await import("./server.mjs");
+process.env.DB_PATH = ":memory:";
+const { servidor, validar, creaAdmin } = await import("./server.mjs");
 let base;
 before(() => new Promise(r => servidor.listen(0, () => { base = `http://127.0.0.1:${servidor.address().port}`; r(); })));
 after(() => servidor.close());
 const post = (b, h = {}) => fetch(base + "/api/inscripciones", { method: "POST", headers: { "content-type": "application/json", ...h }, body: typeof b === "string" ? b : JSON.stringify(b) });
-const auth = { authorization: "Basic " + Buffer.from("x:clave-de-prueba").toString("base64") };
+const entrar = (correo, clave) => fetch(base + "/admin/login", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ correo, clave }) });
+const auth = {};                                               // filled by the first test: the session cookie of a signed-in admin
+test("login con correo y contraseña", async () => {
+  const clave = creaAdmin("admin@platan.us");
+  assert.equal((await fetch(base + "/admin", { redirect: "manual" })).headers.get("location"), "/admin/login");
+  assert.equal((await fetch(base + "/admin.csv", { redirect: "manual" })).status, 303);
+  assert.match(await (await fetch(base + "/admin/login")).text(), /name="clave" type="password"/);
+  assert.equal((await entrar("admin@platan.us", "mala")).status, 401);
+  assert.equal((await entrar("nadie@platan.us", clave)).status, 401);
+  const r = await entrar("Admin@Platan.us", clave), galleta = r.headers.get("set-cookie");
+  assert.equal(r.status, 303); assert.match(galleta, /^poker_admin=[\w-]{40,}; Path=\/admin; HttpOnly; Secure; SameSite=Lax/);
+  auth.cookie = galleta.split(";")[0];
+  assert.match(await (await fetch(base + "/admin", { headers: auth })).text(), /admin@platan\.us/);
+  // signing out ends that session for good, and a new password ends every session
+  const otra = (await entrar("admin@platan.us", clave)).headers.get("set-cookie").split(";")[0];
+  assert.equal((await fetch(base + "/admin/logout", { method: "POST", redirect: "manual", headers: { cookie: otra } })).status, 303);
+  assert.equal((await fetch(base + "/admin", { redirect: "manual", headers: { cookie: otra } })).status, 303);
+  assert.equal((await fetch(base + "/admin", { redirect: "manual", headers: { cookie: "poker_admin=inventada" } })).status, 303);
+});
 const buena = { nombre: "Ana Pérez", correo: " Ana@Ejemplo.com ", linkedin: "linkedin.com/in/ana", x: "@ana", nivel: "medium", rol: ["founder", "hacker", "otro"], alimentacion: "vegana" };
 
 test("validar limpia y rechaza", () => {
@@ -22,10 +40,8 @@ test("validar limpia y rechaza", () => {
 });
 test("guarda una inscripción y aparece en el admin y el csv", async () => {
   assert.equal((await post(buena)).status, 201);
-  assert.equal((await fetch(base + "/admin")).status, 401);
-  assert.equal((await fetch(base + "/admin", { headers: { authorization: "Basic " + Buffer.from("x:mala").toString("base64") } })).status, 401);
   const html = await (await fetch(base + "/admin", { headers: auth })).text();
-  assert.match(html, /Ana Pérez/); assert.match(html, /1 persona\./);
+  assert.match(html, /Ana Pérez/); assert.match(html, /<p>1 persona</);
   const c = await (await fetch(base + "/admin.csv", { headers: auth })).text();
   assert.match(c, /Ana Pérez,ana@ejemplo\.com,linkedin\.com\/in\/ana,ana,medium,"founder, hacker",vegana/);
 });
