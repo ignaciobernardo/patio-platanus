@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<link rel="icon" href="data:," />
+<title>Patio Platanus</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #050504; overflow: hidden; }
+  .stage { position: fixed; inset: 0; overflow: hidden; }
+  video { position: absolute; inset: -3%; width: 106%; height: 106%; object-fit: cover; will-change: transform; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: overlay; opacity: .3; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <video id="v" autoplay muted loop playsinline preload="auto" poster="poster.jpg" aria-label="El patio de Platanus de noche, con mesas de poker bajo el cartel de neón.">
+    <source src="patio.webm" type="video/webm" />
+    <source src="patio.mp4" type="video/mp4" />
+  </video>
+  <canvas id="grain"></canvas>
+</div>
+<script>
+// The loop is a path-traced render (blender/patio.py). The video carries no grain, so it compresses to
+// about half a megabyte; the grain is drawn here, fresh 24 times a second, and the picture leans a
+// little toward the pointer inside the 3% it overflows the window.
+const v = document.getElementById("v"), c = document.getElementById("grain"), g = c.getContext("2d");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let img, px;
+function size() {                                              // grain about 1.5 screen pixels wide, capped so it stays cheap
+  const k = Math.min(1, 1280 / innerWidth) / 1.5 * Math.min(devicePixelRatio || 1, 1.5);
+  c.width = Math.max(2, innerWidth * k | 0); c.height = Math.max(2, innerHeight * k | 0);
+  img = g.createImageData(c.width, c.height); px = new Uint32Array(img.data.buffer);
+}
+size(); addEventListener("resize", () => { size(); grain(); });
+function grain() {
+  for (let i = 0; i < px.length; i++) { const n = 128 + (Math.random() + Math.random() - 1) * 90 | 0; px[i] = 0xff000000 | n << 16 | n << 8 | n; }
+  g.putImageData(img, 0, 0);
+}
+grain();
+const ptr = { x: 0, y: 0 }, pos = { x: 0, y: 0, vx: 0, vy: 0 };
+addEventListener("pointermove", e => { ptr.x = e.clientX / innerWidth * 2 - 1; ptr.y = e.clientY / innerHeight * 2 - 1; }, { passive: true });
+document.addEventListener("pointerout", e => { if (!e.relatedTarget) ptr.x = ptr.y = 0; });
+let last = performance.now(), acc = 0;
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (document.hidden) { last = now; return; }
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (calm.matches) { v.pause(); v.style.transform = ""; return; }
+  if (v.paused) v.play().catch(() => {});
+  acc += dt; if (acc >= 1 / 24) { acc %= 1 / 24; grain(); }
+  pos.vx += ((ptr.x - pos.x) * 5.5 - pos.vx * 7.5) * dt; pos.vy += ((ptr.y - pos.y) * 5.5 - pos.vy * 7.5) * dt;
+  pos.x += pos.vx * dt; pos.y += pos.vy * dt;
+  v.style.transform = `translate3d(${(-pos.x * 2.4).toFixed(3)}%, ${(-pos.y * 2.0).toFixed(3)}%, 0)`;
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

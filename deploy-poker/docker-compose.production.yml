@@ -1,0 +1,32 @@
+services:
+  web:
+    image: poker:latest
+    build: .
+    container_name: poker-web
+    restart: unless-stopped
+    depends_on: [api]
+    networks: [npm]
+    logging: &log
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  # Inscripciones. La base vive en el volumen poker-data, fuera de la carpeta que rsync reemplaza.
+  api:
+    image: poker-api:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: poker-api
+    restart: unless-stopped
+    env_file: [.env]            # ADMIN_TOKEN=...  (solo en swiss; sin él, /admin no existe)
+    volumes: [poker-data:/data]
+    networks: [npm]
+    logging: *log
+
+volumes:
+  poker-data:
+
+networks:
+  npm:
+    external: true

@@ -1,0 +1,12 @@
+# syntax=docker/dockerfile:1
+# Inscripciones de poker.platan.us: un archivo de Node sin dependencias, con SQLite en un volumen.
+FROM node:24-alpine
+WORKDIR /app
+COPY api/server.mjs ./
+ENV PORT=8145 DB_PATH=/data/inscripciones.db NODE_NO_WARNINGS=1
+RUN mkdir /data && chown node:node /data
+USER node
+VOLUME /data
+EXPOSE 8145
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s CMD wget -q -O /dev/null http://127.0.0.1:8145/api/health || exit 1
+CMD ["node", "server.mjs"]

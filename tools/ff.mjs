@@ -1,0 +1,10 @@
+import { createRequire } from 'module';
+const require = createRequire('/Users/natochi/projects/fable-hero/_tools/');
+const { firefox } = require('playwright');
+const [url, out, w = '1440', h = '810'] = process.argv.slice(2);
+const b = await firefox.launch({ headless: true });
+const p = await b.newPage({ viewport: { width: +w, height: +h }, deviceScaleFactor: 2 });
+p.on('pageerror', e => console.log('PAGEERR', String(e).slice(0, 300)));
+p.on('console', m => { if (m.type() !== 'log') console.log(m.type(), m.text().slice(0, 300)); });
+await p.goto(url, { waitUntil: 'load' }); await p.waitForTimeout(3000);
+await p.screenshot({ path: out + '.png' }); await b.close();

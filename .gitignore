@@ -1,0 +1,14 @@
+# renders are large and reproducible from blender/patio.py; the stills the page uses live in web/
+renders/
+node_modules/
+.DS_Store
+__pycache__/
+*.blend1
+# secrets and sign-up data never go in the repository
+.env
+.env.*
+deploy-poker/api/data/
+tools/*.png
+# over GitHub's 100 MB limit: the scene file is written by blender/patio.py, the tree is the Poly Haven model "jacaranda_tree" (CC0)
+blender/patio.blend
+assets/models/jacaranda_tree/jacaranda_tree.bin

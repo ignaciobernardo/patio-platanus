@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="data:," /><title>Glow: dónde parte</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; font: 16px/1.45 "Ubuntu", system-ui, sans-serif; padding: 40px clamp(20px, 5vw, 64px); }
+  h1 { font-size: 22px; margin: 0 0 6px; } p { margin: 0 0 28px; max-width: 60ch; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-width: 720px; }
+  button { width: 100%; text-align: left; background: #151515; color: #fff; border: 0; border-radius: 4px; padding: 14px 18px; font: inherit; cursor: pointer; display: grid; grid-template-columns: 64px 1fr; gap: 14px; }
+  button:hover { background: #222; } button[aria-pressed="true"] { background: #FFEC40; color: #000; }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  b { font-variant-numeric: tabular-nums; } audio { margin-top: 28px; width: min(720px, 100%); }
+</style></head><body>
+<h1>Glow: dónde podría partir</h1>
+<p>Toca una opción para oírla desde ahí. Los tiempos salen de medir volumen y bajo, no de escucharla.</p>
+<ul id="l"></ul>
+<audio id="a" src="glow.m4a" controls preload="auto"></audio>
+<script>
+const O = [[0, "Desde el principio. Intro muy suave, casi sin bajo."], [29.4, "Primera subida leve, todavía tranquila. Sirve como fondo discreto."], [57.2, "La parte tranquila ya con más cuerpo."], [75.9, "Empieza la subida: en unos 8 segundos entra el bajo."], [83.7, "Entra el bajo. Primera parte con ritmo."], [109.8, "La primera parte fuerte, ya en pleno."], [146.0, "Pausa tranquila de 9 segundos y luego el golpe más grande del tema."], [155.3, "Directo al golpe más grande: la parte más fuerte de la canción."], [201.7, "Último tramo fuerte, se mantiene arriba hasta el 4:08."]];
+const a = document.getElementById("a"), l = document.getElementById("l");
+const mm = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+O.forEach(([t, txt]) => { const li = document.createElement("li"), b = document.createElement("button");
+  b.innerHTML = `<b>${mm(t)}</b><span>${txt}</span>`; b.setAttribute("aria-pressed", "false");
+  b.onclick = () => { a.currentTime = t; a.play(); l.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); };
+  li.append(b); l.append(li); });
+</script></body></html>

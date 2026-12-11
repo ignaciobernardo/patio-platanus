@@ -1,0 +1,21 @@
+// Headless end-to-end check of the sign-up flow: node inscribir.mjs [outPrefix] [w] [h]
+import { createRequire } from 'module';
+const require = createRequire('/Users/natochi/projects/fable-hero/_tools/');
+const { chromium } = require('playwright');
+const [out = 'ins', w = '1440', h = '810'] = process.argv.slice(2);
+const b = await chromium.launch({ channel: 'chrome', headless: true });
+const p = await b.newPage({ viewport: { width: +w, height: +h }, deviceScaleFactor: 1 });
+p.on('pageerror', e => console.log('PAGEERR', String(e).slice(0, 400)));
+p.on('response', r => { if (r.status() >= 400) console.log(r.status(), r.url()); });
+await p.goto('http://localhost:8144/web/2/', { waitUntil: 'load' }); await p.waitForTimeout(1500);
+await p.click('#go'); await p.waitForTimeout(1500);
+await p.click('#form'); await p.waitForTimeout(600); await p.screenshot({ path: out + '_a.png' });
+await p.waitForTimeout(900); await p.screenshot({ path: out + '_b.png' });
+await p.waitForTimeout(1500);
+await p.click('.firma'); console.log('vacío →', await p.textContent('#nota'));
+await p.fill('[name=nombre]', 'Prueba Headless'); await p.click('.firma'); console.log('sin correo →', await p.textContent('#nota')); await p.fill('[name=correo]', 'prueba@example.com'); await p.fill('[name=linkedin]', 'linkedin.com/in/prueba'); await p.fill('[name=x]', '@prueba');
+for (const v of ['medium', 'founder', 'hacker']) await p.check(`[value=${v}]`); await p.fill('[name=alimentacion]', 'vegetariana');
+await p.screenshot({ path: out + '_c.png' });
+await p.click('.firma'); await p.waitForTimeout(800); console.log('enviado →', await p.textContent('#nota'));
+await p.screenshot({ path: out + '_d.png' });
+await b.close();

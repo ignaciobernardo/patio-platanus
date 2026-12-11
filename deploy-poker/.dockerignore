@@ -1,0 +1,7 @@
+.git
+scripts
+*.zip
+.env
+api/data
+api/.env.local
+api/*.test.mjs
