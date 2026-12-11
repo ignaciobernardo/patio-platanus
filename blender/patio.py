@@ -653,9 +653,14 @@ hide_sources()
 scene.render.engine = "CYCLES"
 cy = scene.cycles
 try:
-    prefs = bpy.context.preferences.addons["cycles"].preferences; prefs.compute_device_type = "METAL"; prefs.get_devices()
-    for d in prefs.devices: d.use = True
-    cy.device = "GPU"
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("METAL", "OPTIX", "CUDA"):                    # the Mac, then an NVIDIA card with or without OptiX
+        try: prefs.compute_device_type = kind
+        except TypeError: continue
+        prefs.get_devices(); gpus = [d for d in prefs.devices if d.type == kind]
+        if gpus: break
+    for d in prefs.devices: d.use = d.type == kind              # the graphics card alone: adding the CPU slows an NVIDIA render down
+    cy.device = "GPU"; print("DEVICE", kind, [d.name for d in prefs.devices if d.use], flush=True)
 except Exception as ex: print("WARN gpu", ex)
 cy.samples = SAMPLES; cy.use_adaptive_sampling = True; cy.adaptive_threshold = 0.02 if MODE == "preview" else 0.006
 cy.use_denoising = True; cy.denoiser = "OPENIMAGEDENOISE"; cy.denoising_input_passes = "RGB_ALBEDO_NORMAL"; cy.denoising_prefilter = "ACCURATE"
@@ -842,14 +847,17 @@ if FILM_KEY:
     if FILM_KEY == "1_cartel": mv = (P - V((0, 0, 0.05)), P, L, L, P + fwd * 1.3, F)                 # out of focus, then the tubes snap sharp while the camera rises
     elif FILM_KEY == "2_patio": mv = (P, P + V((-0.1, 0.4, 0)), L, L, F, F)                          # a slow push towards the near table
     elif FILM_KEY == "3_cowork": mv = (P - right * 0.125, P + right * 0.125, L, L, F, F)             # sideways along the glass
-    elif FILM_KEY == "4_mesa": mv = (P - right * 0.075 + V((0, 0, -0.04)), P + right * 0.075 + V((0, 0, -0.04)), L, L, F, F)   # sliding just above the felt
+    elif FILM_KEY == "4_mesa":                                                                      # sliding just above the felt, the row of cards sharp
+        cs = [ob.matrix_world.translation for _, ob in board_cards]; cc = sum(cs, V()) / len(cs)
+        aim = cc + (L - cc).normalized() * 0.9; aim.z = 0.86
+        mv = (P - right * 0.075 + V((0, 0, -0.02)), P + right * 0.075 + V((0, 0, -0.02)), aim, aim, cc, cc)
     elif FILM_KEY == "5_detalle":
         glass_p = nw @ V((-0.5, -0.3, 0.80)); chips = [o.matrix_world.translation for o in near.children_recursive if o.name.startswith("chip")]
         chip_p = min(chips, key=lambda c: (c - glass_p).length + (10 if (c - glass_p).length < 0.12 else 0))   # the nearest stack that is not right against the glass
         mid = (glass_p + chip_p) / 2; side = (chip_p - glass_p); side.z = 0; side.normalize(); back = V((0, 0, 1)).cross(side)
         if (back.dot(V((0, 8, 0)) - mid)) > 0: back = -back                                          # camera on the side away from the sign, so the sign is the blur behind
-        cp = mid + back * 0.62 + V((0, 0, 0.10))
-        mv = (cp, cp + side * 0.02, mid + V((0, 0, 0.01)), mid + V((0, 0, 0.01)), glass_p, chip_p)   # rack focus from the glass to the chips
+        cp = mid + back * 1.0 + V((0, 0, 0.13))
+        mv = (cp, cp + side * 0.02, mid + V((0, 0, 0.03)), mid + V((0, 0, 0.03)), glass_p, chip_p)   # rack focus from the glass to the chips
     elif FILM_KEY == "6_hoja": mv = (P + V((0, 0, 0.2)), P, L, L, F, F)                              # down towards the sheet
     N = FILM[FILM_KEY][1]; out = os.path.join(ROOT, "renders", NAME); os.makedirs(out, exist_ok=True)
     scene.render.use_persistent_data = True; scene.render.use_motion_blur = True; scene.render.motion_blur_shutter = 0.5
