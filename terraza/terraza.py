@@ -308,16 +308,18 @@ def stucco_mat(name, tint):
     p.inputs["Coat Weight"].default_value = 0.35; p.inputs["Coat Roughness"].default_value = 0.2
     return m
 def rattan_mat():
+    """pale woven plastic cane: fine strands crossing, lighter where they ride over"""
     m, nt, p = new_mat("rattan")
     tc = N(nt, "ShaderNodeTexCoord")
-    w = N(nt, "ShaderNodeTexWave", Scale=160.0); w.wave_type = "BANDS"; w.bands_direction = "X"; nt.links.new(tc.outputs["Object"], w.inputs["Vector"])
-    w2 = N(nt, "ShaderNodeTexWave", Scale=28.0); w2.wave_type = "BANDS"; w2.bands_direction = "Y"; nt.links.new(tc.outputs["Object"], w2.inputs["Vector"])
-    h = mth(nt, "MULTIPLY", w.outputs["Fac"], w2.outputs["Fac"])
+    w = N(nt, "ShaderNodeTexWave", Scale=42.0); w.wave_type = "BANDS"; w.bands_direction = "X"; nt.links.new(tc.outputs["Object"], w.inputs["Vector"])
+    w2 = N(nt, "ShaderNodeTexWave", Scale=42.0); w2.wave_type = "BANDS"; w2.bands_direction = "Z"; nt.links.new(tc.outputs["Object"], w2.inputs["Vector"])
+    w3 = N(nt, "ShaderNodeTexWave", Scale=42.0); w3.wave_type = "BANDS"; w3.bands_direction = "Y"; nt.links.new(tc.outputs["Object"], w3.inputs["Vector"])
+    h = mth(nt, "MULTIPLY", w.outputs["Fac"], mth(nt, "MAXIMUM", w2.outputs["Fac"], w3.outputs["Fac"]))
     cr = N(nt, "ShaderNodeMix", data_type="RGBA"); nt.links.new(h, cr.inputs["Factor"])
-    cr.inputs["A"].default_value = (0.42, 0.25, 0.11, 1); cr.inputs["B"].default_value = (0.72, 0.50, 0.26, 1)
+    cr.inputs["A"].default_value = (0.22, 0.13, 0.05, 1); cr.inputs["B"].default_value = (0.84, 0.66, 0.40, 1)
     nt.links.new(cr.outputs["Result"], p.inputs["Base Color"])
-    b = N(nt, "ShaderNodeBump", Strength=0.8, Distance=0.002); nt.links.new(h, b.inputs["Height"]); nt.links.new(b.outputs["Normal"], p.inputs["Normal"])
-    p.inputs["Roughness"].default_value = 0.42; p.inputs["Coat Weight"].default_value = 0.6; p.inputs["Coat Roughness"].default_value = 0.1
+    b = N(nt, "ShaderNodeBump", Strength=1.0, Distance=0.003); nt.links.new(h, b.inputs["Height"]); nt.links.new(b.outputs["Normal"], p.inputs["Normal"])
+    p.inputs["Roughness"].default_value = 0.4; p.inputs["Coat Weight"].default_value = 0.5; p.inputs["Coat Roughness"].default_value = 0.12
     return m
 def rail_glass():
     """railing glass with drops on it"""
@@ -325,7 +327,7 @@ def rail_glass():
     out = N(nt, "ShaderNodeOutputMaterial"); g = N(nt, "ShaderNodeBsdfGlass", IOR=1.5, Roughness=0.0); g.inputs["Color"].default_value = (0.93, 0.97, 0.95, 1)
     t = N(nt, "ShaderNodeBsdfTransparent"); t.inputs["Color"].default_value = (0.82, 0.9, 0.87, 1)
     tc = N(nt, "ShaderNodeTexCoord")
-    vor = N(nt, "ShaderNodeTexVoronoi", Scale=95.0); nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
+    vor = N(nt, "ShaderNodeTexVoronoi", Scale=42.0); nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
     drop = mth(nt, "SUBTRACT", 1.0, mth(nt, "MINIMUM", mth(nt, "MULTIPLY", vor.outputs["Distance"], 3.2), 1.0))
     wn = N(nt, "ShaderNodeTexWhiteNoise"); nt.links.new(vor.outputs["Position"], wn.inputs["Vector"])
     h = mth(nt, "MULTIPLY", drop, mth(nt, "GREATER_THAN", wn.outputs["Value"], 0.5))
@@ -463,16 +465,45 @@ planter((-2.2, 4.25, DK), (1.5, 0.7, 0.5), 0, planted(2))
 planter((-6.45, 0.4, DK), (2.2, 0.45, 0.42), math.pi / 2, planted(3))
 
 # furniture: café chairs (black tube, woven seat and back) and the white folding table
+def _sq(t, n=4.0):
+    """a point on a rounded square (superellipse), t in radians"""
+    c, s_ = math.cos(t), math.sin(t)
+    return (abs(c) ** (2 / n)) * (1 if c >= 0 else -1), (abs(s_) ** (2 / n)) * (1 if s_ >= 0 else -1)
 def chair(loc, rz):
+    """the terrace chair from the photos: black steel tube whose front leg turns into the arm and sweeps down into the splayed
+    back leg, a rounded woven seat and a separate rounded woven back that wraps round the sitter"""
     e = bpy.data.objects.new("chair", None); link(e); e.location = loc; e.rotation_euler.z = rz
-    W, D, SH = 0.26, 0.24, 0.44
+    SH, R, BM = 0.43, 0.0095, M["black_metal"]
     for sx in (-1, 1):
-        # one tube per side: front foot, up to the arm, back along it, down to the back foot
-        tube("ch_side", [(sx * W, D, 0), (sx * W, D + 0.01, 0.6), (sx * (W + 0.01), D - 0.04, 0.66), (sx * (W + 0.01), -D + 0.02, 0.66), (sx * W, -D - 0.03, 0.6), (sx * W, -D - 0.09, 0)], 0.011, M["black_metal"], parent=e)
-        tube("ch_back", [(sx * (W - 0.03), -D + 0.02, SH), (sx * (W - 0.03), -D - 0.06, 0.82)], 0.011, M["black_metal"], parent=e)
-    tube("ch_top", [(-W + 0.03, -D - 0.06, 0.82), (W - 0.03, -D - 0.06, 0.82)], 0.011, M["black_metal"], parent=e)
-    seat = box("ch_seat", (0, 0.0, SH), (2 * W - 0.03, 2 * D + 0.02, 0.028), M["rattan"], bevel=0.012, parent=e)
-    back = box("ch_backrest", (0, -D - 0.03, 0.66), (2 * W - 0.09, 0.022, 0.30), M["rattan"], bevel=0.01, parent=e); back.rotation_euler.x = -0.2
+        tube("ch_side", [(sx * 0.235, 0.215, 0), (sx * 0.24, 0.21, 0.25), (sx * 0.25, 0.205, 0.5), (sx * 0.262, 0.195, 0.62), (sx * 0.27, 0.15, 0.665), (sx * 0.272, 0.05, 0.672),
+                         (sx * 0.27, -0.07, 0.66), (sx * 0.262, -0.16, 0.61), (sx * 0.252, -0.22, 0.48), (sx * 0.245, -0.265, 0.26), (sx * 0.24, -0.31, 0)], R, BM, parent=e, res=10)
+        tube("ch_upright", [(sx * 0.15, -0.17, SH - 0.01), (sx * 0.155, -0.215, 0.56), (sx * 0.16, -0.235, 0.70)], R * 0.9, BM, parent=e)
+        cyl("ch_foot", (sx * 0.235, 0.215, 0.006), 0.013, 0.012, M["rubber"] if "rubber" in M else BM, segs=10, parent=e); cyl("ch_foot", (sx * 0.24, -0.31, 0.006), 0.013, 0.012, M["rubber"] if "rubber" in M else BM, segs=10, parent=e)
+    tube("ch_cross_f", [(-0.245, 0.205, SH - 0.02), (0.245, 0.205, SH - 0.02)], R * 0.9, BM, parent=e); tube("ch_cross_b", [(-0.25, -0.2, SH - 0.02), (0.25, -0.2, SH - 0.02)], R * 0.9, BM, parent=e)
+    # seat: a rounded square, a little wider at the front, slightly dished
+    def seat_pt(t, k):
+        u, v = _sq(t); w = 0.215 * (1.0 + 0.07 * v)
+        return (u * w * k, v * 0.205 * k + 0.005, SH - 0.012 * (1 - k * k))
+    bm = bmesh.new(); n = 48; rings = []
+    for k in (0.25, 0.5, 0.75, 1.0): rings.append([bm.verts.new(seat_pt(i / n * 6.2832, k)) for i in range(n)])
+    c = bm.verts.new((0, 0.005, SH - 0.012))
+    for i in range(n): bm.faces.new((c, rings[0][i], rings[0][(i + 1) % n]))
+    for a_, b_ in zip(rings, rings[1:]):
+        for i in range(n): bm.faces.new((a_[i], b_[i], b_[(i + 1) % n], a_[(i + 1) % n]))
+    st = mesh_obj("ch_seat", bm, [M["rattan"]], smooth=True, parent=e); st.modifiers.new("solid", "SOLIDIFY").thickness = 0.014
+    tube("ch_seat_rim", [seat_pt(i / n * 6.2832, 1.0) for i in range(n)], 0.008, BM, cyclic=True, parent=e)
+    # back: a rounded panel bent round a vertical axis and leaning back
+    def back_pt(t, k):
+        u, v = _sq(t, 3.2); ang = u * k * 0.74 * (1.0 + 0.10 * v); z = v * k * 0.135; RR = 0.27
+        return (RR * math.sin(ang), -0.245 - 0.1 * z + RR * (1 - math.cos(ang)), 0.685 + z)
+    bm = bmesh.new(); rings = []
+    for k in (0.25, 0.5, 0.75, 1.0): rings.append([bm.verts.new(back_pt(i / n * 6.2832, k)) for i in range(n)])
+    c = bm.verts.new(back_pt(0, 0))
+    for i in range(n): bm.faces.new((c, rings[0][i], rings[0][(i + 1) % n]))
+    for a_, b_ in zip(rings, rings[1:]):
+        for i in range(n): bm.faces.new((a_[i], b_[i], b_[(i + 1) % n], a_[(i + 1) % n]))
+    bk = mesh_obj("ch_back", bm, [M["rattan"]], smooth=True, parent=e); bk.modifiers.new("solid", "SOLIDIFY").thickness = 0.012
+    tube("ch_back_rim", [back_pt(i / n * 6.2832, 1.0) for i in range(n)], 0.008, BM, cyclic=True, parent=e)
     return e
 for x, y, rz in ((-5.9, 6.4, -1.9), (-5.2, 7.0, -2.6), (-4.2, 7.15, 3.2), (-3.2, 7.2, 3.05), (-0.9, 7.0, 2.9), (0.2, 6.8, 3.5), (2.2, 6.9, 2.7)):
     chair((x, y, DK), rz + rnd.uniform(-0.15, 0.15))
@@ -554,6 +585,7 @@ box("street", (0, 40, STREET), (600, 600, 0.2), m, bevel=0)
 
 # --------------------------------------------------------------------------------------- the rain
 pos, look, lens, fstop, focus = {
+    "silla":  ((4.15, 1.75, 0.95), (2.95, 3.15, 0.42), 50.0, 5.6, (2.9, 3.1, 0.5)),            # close on one chair
     "portal": ((4.3, -0.6, 1.55), (-2.6, 6.6, 1.05), 22.0, 4.0, (-1.0, 3.8, 0.5)),       # through the portal to the deck and the towers
     "deck":   ((-5.2, -0.6, 1.75), (1.5, 7.4, 0.9), 22.0, 4.0, (-2.0, 5.0, 0.6)),        # along the west wing toward the corner
     "bajo":   ((3.4, -0.2, 0.32), (-1.6, 6.6, 0.75), 50.0, 2.0, (-0.9, 6.9, 0.8)),       # low over the wet tiles, chairs in focus

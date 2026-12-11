@@ -309,7 +309,7 @@ M = {
     "paper": flat("paper", (0.80, 0.78, 0.72), 0.7), "white_plastic": flat("white_plastic", (0.82, 0.82, 0.80), 0.3, coat=0.4),
     "bag_white": flat("bag_white", (0.85, 0.85, 0.84), 0.22, coat=0.6), "orange": flat("orange", (0.85, 0.22, 0.02), 0.35, coat=0.5), "yellow": flat("yellow", (0.85, 0.62, 0.03), 0.4),
     "banana": flat("banana", (0.85, 0.62, 0.06), 0.45), "citrus": flat("citrus", (0.95, 0.42, 0.03), 0.5), "red": flat("red", (0.6, 0.03, 0.03), 0.3, coat=0.5),
-    "blue_box": flat("blue_box", (0.02, 0.10, 0.48), 0.35, coat=0.3), "lime": flat("lime", (0.72, 0.86, 0.20), 0.45), "bread": flat("bread", (0.55, 0.42, 0.26), 0.3, coat=1.0),
+    "blue_box": flat("blue_box", (0.02, 0.10, 0.48), 0.35, coat=0.3), "lime": flat("lime", (0.72, 0.86, 0.20), 0.45), "bread": flat("bread", (0.40, 0.23, 0.10), 0.55, coat=0.35),
     "alu": flat("alu", (0.30, 0.30, 0.32), 0.3, metal=1.0), "heater": flat("heater", (0.12, 0.06, 0.035), 0.35, metal=1.0), "soil": flat("soil", (0.03, 0.022, 0.015), 1.0),
     "tv": screen_mat("tv", (0.05, 0.16, 0.9), 2.6), "laptop_screen": screen_mat("laptop_screen", (0.08, 0.14, 0.5), 2.0),
 }
@@ -354,11 +354,16 @@ def text(name, body, c, size, mat, rot=(math.pi / 2, 0, 0), align="CENTER"):
     cu = bpy.data.curves.new(name, "FONT"); cu.body = body; cu.size = size; cu.align_x = align; cu.extrude = 0.0005; cu.materials.append(mat)
     ob = link(bpy.data.objects.new(name, cu)); ob.location = c; ob.rotation_euler = rot
     return ob
+LABELS = [flat(f"label{i}", col, 0.6) for i, col in enumerate(((0.85, 0.82, 0.74), (0.62, 0.06, 0.05), (0.04, 0.07, 0.28), (0.82, 0.62, 0.08), (0.03, 0.03, 0.03), (0.08, 0.30, 0.13)))]
 def bottle(c, h=0.3, r=0.035, mat="clear", cap="white_plastic", fill=None, parent=None):
-    cyl("bottle", (c[0], c[1], c[2] + h * 0.36), r, h * 0.72, M[mat], segs=20, bevel=r * 0.3, parent=parent)
+    """body, sloped shoulder, neck, cap, and on most of them a paper label"""
+    cyl("bottle", (c[0], c[1], c[2] + h * 0.31), r, h * 0.62, M[mat], segs=20, bevel=r * 0.3, parent=parent)
+    cyl("shoulder", (c[0], c[1], c[2] + h * 0.67), r, h * 0.10, M[mat], segs=20, r2=r * 0.38, parent=parent)
     cyl("neck", (c[0], c[1], c[2] + h * 0.84), r * 0.38, h * 0.26, M[mat], segs=14, r2=r * 0.34, parent=parent)
     cyl("cap", (c[0], c[1], c[2] + h * 0.985), r * 0.4, h * 0.035, M[cap], segs=14, parent=parent)
     if fill: cyl("fill", (c[0], c[1], c[2] + h * 0.26), r * 0.93, h * 0.5, M[fill], segs=20, parent=parent)
+    k = int(abs(c[0]) * 977 + abs(c[1]) * 613)
+    if k % 4: cyl("label", (c[0], c[1], c[2] + h * 0.3), r * 1.012, h * (0.2 + 0.03 * (k % 3)), LABELS[k % 6], segs=20, parent=parent)
 def tumbler(c, h=0.12, r=0.035):
     """a drinking glass: thin wall, thick foot, sometimes a finger of something left in it"""
     bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=False, segments=24, radius1=r * 0.85, radius2=r, depth=h)
@@ -375,6 +380,7 @@ def books(c, n, rz=0.0, upright=False):
         px, py = c[0] + r.uniform(-0.012, 0.012), c[1] + r.uniform(-0.012, 0.012)
         box("book", (px, py, z + t / 2), (w, d, t), r.choice(book_m), bevel=0.0015, rz=a)
         box("pages", (px + 0.004 * math.cos(a), py + 0.004 * math.sin(a), z + t / 2), (w - 0.004, d + 0.002, t - 0.005), M["paper"], bevel=0, rz=a)
+        if t > 0.02: box("spine_band", (px - (w / 2) * math.cos(a), py - (w / 2) * math.sin(a), z + t / 2), (0.0012, d * r.uniform(0.3, 0.6), t * 0.45), M["paper"] if i % 3 else M["yellow"], bevel=0, rz=a)
         z += t
     return z
 def carton(c, s, mat="cardboard", rz=0.0, label=None):
@@ -390,18 +396,38 @@ def bulb(c, energy, color=(1.0, 0.9, 0.78), mat=None, soft_r=0.025):
     if mat: 
         s = cyl("glow", c, 0.018, 0.03, mat, segs=10); s.visible_shadow = False
 
+def snap(): return {o.name for o in bpy.data.objects}
+def shift(before, f):
+    """move every root object made since `before` so that its centre lands on f(x, y)"""
+    bpy.context.view_layer.update()
+    for o in bpy.data.objects:
+        if o.name in before or o.parent is not None: continue
+        if o.type == "MESH" and len(o.data.vertices):
+            cs = [o.matrix_world @ v.co for v in o.data.vertices]; cx = (min(c.x for c in cs) + max(c.x for c in cs)) / 2; cy = (min(c.y for c in cs) + max(c.y for c in cs)) / 2
+        elif o.type == "CURVE" and o.data.splines and len(o.data.splines[0].points):
+            cs = [o.matrix_world @ Vector(q.co[:3]) for q in o.data.splines[0].points]; cx = sum(c.x for c in cs) / len(cs); cy = sum(c.y for c in cs) / len(cs)
+        else: cx, cy = o.location.x, o.location.y
+        nx, ny = f(cx, cy); o.location.x += nx - cx; o.location.y += ny - cy
+def _sq(t, n=4.0):
+    c, s_ = math.cos(t), math.sin(t)
+    return (abs(c) ** (2 / n)) * (1 if c >= 0 else -1), (abs(s_) ** (2 / n)) * (1 if s_ >= 0 else -1)
+KN = 3.5                                                    # the kitchen is a galley: its north wall sits here, the hall runs behind it
+
 # -------------------------------------------------------------------------------------------- room
 LX, LY, H = 11.5, 6.6, 2.45
 box("floor", (LX / 2, 2.0, -0.05), (LX + 6, LY + 12, 0.1), M["planks"], bevel=0)
 box("ceiling", (LX / 2, LY / 2, H + 0.05), (LX + 0.4, LY + 0.4, 0.1), M["plaster"], bevel=0)
-box("west_wall", (-0.1, LY / 2, H / 2), (0.2, LY, H), M["plaster"], bevel=0)
+box("west_wall_a", (-0.1, 0.375, H / 2), (0.2, 0.75, H), M["plaster"], bevel=0); box("west_wall_b", (-0.1, (2.75 + LY) / 2, H / 2), (0.2, LY - 2.75, H), M["plaster"], bevel=0); box("west_head", (-0.1, 1.75, H - 0.1), (0.2, 2.0, 0.2), M["plaster"], bevel=0)
 # south wall: kitchen plaster, the brick stretch with the front door, then board-formed concrete behind stair and desk
 box("s_kitchen", (1.8, -0.1, H / 2), (3.6, 0.2, H), M["plaster"], bevel=0)
-box("s_brick", (4.9, -0.1, H / 2), (2.6, 0.2, H), M["brick"], bevel=0)
-box("s_concrete", (8.85, -0.1, H / 2), (5.3, 0.2, H), M["concrete"], bevel=0)
-box("s_grey", (7.2, -0.085, H / 2), (2.0, 0.2, H), M["grey_wall"], bevel=0)
+box("s_brick", (4.95, -0.1, H / 2), (2.7, 0.2, H), M["brick"], bevel=0)
+box("s_concrete", (9.975, -0.1, H / 2), (3.05, 0.2, H), M["concrete"], bevel=0)
+box("s_grey", (9.05, -0.085, H / 2), (1.2, 0.2, H), M["grey_wall"], bevel=0)
 # north wall: kitchen plaster, the long brick wall, then the slider out to the balcony
-box("n_kitchen", (2.35, LY + 0.1, H / 2), (4.7, 0.2, H), M["plaster"], bevel=0)
+box("n_kitchen", (2.65, KN + 0.1, H / 2), (5.3, 0.2, H), M["plaster"], bevel=0)
+# the return wall at the west end of the brick, facing the living room, with the tall open doorway into the hall
+box("ret_a", (5.2, (KN + 4.35) / 2 + 0.1, H / 2), (0.2, 4.35 - KN - 0.2, H), M["grey_wall"], bevel=0); box("ret_b", (5.2, (5.2 + LY) / 2, H / 2), (0.2, LY - 5.2, H), M["grey_wall"], bevel=0)
+box("ret_head", (5.2, 4.775, H - 0.04), (0.2, 0.85, 0.08), M["grey_wall"], bevel=0); box("hall_dark", (4.3, 4.8, H / 2), (1.6, 2.4, H), flat("hall", (0.02, 0.02, 0.024), 0.8), bevel=0)
 box("n_brick", (6.85, LY + 0.1, H / 2), (4.3, 0.2, H), M["brick"], bevel=0)
 box("n_head", (10.25, LY + 0.1, H - 0.12), (2.5, 0.2, 0.24), M["plaster"], bevel=0)
 box("e_wall_s", (LX + 0.1, 1.0, H / 2), (0.2, 2.0, H), M["concrete"], bevel=0)
@@ -424,9 +450,9 @@ box("door_head", (4.6, 0.02, 2.1), (1.05, 0.09, 0.07), M["oak"], bevel=0.004); c
 box("panel", (5.65, 0.012, 1.6), (0.34, 0.024, 0.28), M["white_lac"], bevel=0.004); box("keypad", (4.0, 0.012, 1.45), (0.09, 0.02, 0.13), M["white_plastic"], bevel=0.004)
 box("intercom", (3.75, 0.02, 1.45), (0.08, 0.04, 0.2), M["white_plastic"], bevel=0.01)
 # the lanyard badge on the brick by the stair
-box("lanyard", (6.02, 0.006, 1.52), (0.022, 0.004, 0.5), M["black_plastic"], bevel=0); box("badge", (6.02, 0.008, 1.2), (0.1, 0.004, 0.15), M["black_gloss"], bevel=0.002)
-text("badge_txt", "Innova.\nEmprende.\nInvierte.", (5.98, 0.012, 1.235), 0.014, M["paper"], align="LEFT").rotation_euler = (math.pi / 2, 0, math.pi)
-for (cx, cy, sx, sy) in ((7.2, 0.012, 8.4, 0.02), (6.85, LY - 0.012, 4.3, 0.02), (LX - 0.012, 1.0, 0.02, 2.0)): box("skirting", (cx, cy, 0.04), (sx, sy, 0.08), M["white_frame"], bevel=0.003)
+box("lanyard", (6.306, -0.3, 1.52), (0.004, 0.022, 0.5), M["black_plastic"], bevel=0); box("badge", (6.308, -0.3, 1.2), (0.004, 0.1, 0.15), M["black_gloss"], bevel=0.002)
+text("badge_txt", "Innova.\nEmprende.\nInvierte.", (6.312, -0.34, 1.235), 0.014, M["paper"], align="LEFT").rotation_euler = (math.pi / 2, 0, math.pi / 2)
+for (cx, cy, sx, sy) in ((9.975, 0.012, 3.05, 0.02), (6.85, LY - 0.012, 4.3, 0.02), (LX - 0.012, 1.0, 0.02, 2.0)): box("skirting", (cx, cy, 0.04), (sx, sy, 0.08), M["white_frame"], bevel=0.003)
 for (px, py) in ((9.9, 0.006), (10.9, 0.006), (7.5, LY - 0.006), (5.9, LY - 0.006)): box("socket", (px, py, 0.3), (0.12, 0.012, 0.08), M["white_plastic"], bevel=0.004)
 fl = random.Random(99)
 for i in range(10):
@@ -461,22 +487,30 @@ box("backsplash", (1.3, 0.012, 1.3), (2.6, 0.02, 0.84), M["brick"], bevel=0)
 for z in (1.5, 1.85, 2.15): box("shelf", (1.1, 0.16, z), (1.9, 0.3, 0.02), M["white_lac"], bevel=0.003)
 for x in (0.16, 0.8, 1.45, 2.04):
     box("shelf_post", (x, 0.3, 1.82), (0.025, 0.025, 0.68), M["white_frame"], bevel=0.003)
-box("sign26", (1.75, 0.33, 1.68), (0.42, 0.01, 0.26), M["lime"], bevel=0.003).rotation_euler.y = -0.06
-text("sign26_txt", "26", (1.8, 0.337, 1.60), 0.2, M["black_plastic"]).rotation_euler = (math.pi / 2, -0.06, math.pi)
-for a, off in ((0.785, 0.0), (0.0, 0.045), (math.pi / 2, -0.045)):   # the arrow: a shaft and two barbs
-    pass
-box("arrow_shaft", (1.93, 0.337, 1.68), (0.11, 0.004, 0.024), M["black_plastic"], bevel=0).rotation_euler.y = 0.785
-box("arrow_a", (1.905, 0.337, 1.725), (0.075, 0.004, 0.024), M["black_plastic"], bevel=0); box("arrow_b", (1.887, 0.337, 1.69), (0.024, 0.004, 0.075), M["black_plastic"], bevel=0)
+box("sign26", (1.75, 0.33, 1.68), (0.56, 0.01, 0.26), M["lime"], bevel=0.003).rotation_euler.y = -0.06
+text("sign26_txt", "26", (1.68, 0.337, 1.60), 0.2, M["black_plastic"]).rotation_euler = (math.pi / 2, -0.06, math.pi)
+box("arrow_shaft", (1.92, 0.337, 1.70), (0.17, 0.004, 0.026), M["black_plastic"], bevel=0).rotation_euler.y = 0.785   # the arrow points up and away from the 26
+box("arrow_a", (1.91, 0.337, 1.748), (0.1, 0.004, 0.026), M["black_plastic"], bevel=0); box("arrow_b", (1.873, 0.337, 1.71), (0.026, 0.004, 0.1), M["black_plastic"], bevel=0)
 kr = random.Random(12)
+# the sink, west of the range: steel bowl, tall gooseneck tap, the drying rack
+box("sink_rim", (0.95, 0.33, 0.902), (0.56, 0.44, 0.006), M["steel"], bevel=0.002); box("sink_bowl", (0.95, 0.33, 0.906), (0.5, 0.38, 0.002), M["black_metal"], bevel=0); cyl("sink_drain", (0.95, 0.33, 0.908), 0.03, 0.002, M["steel"], segs=16)
+tube("tap", [(0.95, 0.075, 0.9), (0.95, 0.075, 1.12), (0.95, 0.08, 1.24), (0.95, 0.14, 1.31), (0.95, 0.22, 1.29), (0.95, 0.245, 1.2)], 0.011, M["steel"]); cyl("tap_base", (0.95, 0.075, 0.915), 0.024, 0.03, M["steel"], segs=16); tube("tap_lever", [(0.975, 0.075, 0.95), (1.04, 0.085, 0.97)], 0.006, M["steel"])
+for sx in (1.33, 1.62):
+    for sy in (0.12, 0.5): tube("rack", [(sx, sy, 0.9), (sx, sy, 1.0)], 0.004, M["steel"])
+for sy in (0.12, 0.5): tube("rack", [(1.33, sy, 1.0), (1.62, sy, 1.0)], 0.004, M["steel"])
+for sx in (1.33, 1.62): tube("rack", [(sx, 0.12, 1.0), (sx, 0.5, 1.0)], 0.004, M["steel"])
+for i in range(5): cyl("rack_plate", (1.38 + i * 0.045, 0.31, 1.0), 0.105, 0.006, M["white_lac"], segs=28).rotation_euler.y = math.pi / 2 - 0.15
+cyl("sponge_soap", (0.6, 0.12, 0.96), 0.03, 0.12, M["green_glass"], segs=16); box("sponge", (0.7, 0.12, 0.915), (0.1, 0.06, 0.03), M["yellow"], bevel=0.008)
 for i in range(7): cyl("plate", (0.35 + i * 0.012, 0.16, 1.52 + i * 0.008), 0.11, 0.006, M["white_lac"], segs=28)
 for i in range(6): tumbler((0.7 + i * 0.09, 0.14 + kr.uniform(-0.03, 0.03), 1.86), 0.11, 0.032)
 blob("chips_shelf", (1.0, 0.16, 1.51), (0.26, 0.12, 0.3), M["yellow"], 4, 0.12); blob("chips_shelf2", (1.3, 0.16, 1.51), (0.22, 0.12, 0.26), M["red"], 5, 0.12)
-for i in range(9): bottle((0.25 + i * 0.1, 0.12 + kr.uniform(-0.03, 0.05), 0.9), kr.uniform(0.2, 0.32), kr.uniform(0.028, 0.04), kr.choice(["green_glass", "amber", "clear", "clear"]), fill=kr.choice([None, "oil", "cola"]))
+for i in range(3): bottle((0.2 + i * 0.1, 0.12 + kr.uniform(-0.03, 0.05), 0.9), kr.uniform(0.2, 0.32), kr.uniform(0.028, 0.04), kr.choice(["green_glass", "amber", "clear", "clear"]), fill=kr.choice([None, "oil", "cola"]))
 box("spots_strip", (1.1, 0.2, 1.488), (1.8, 0.02, 0.006), m_led, bevel=0)
 li = bpy.data.lights.new("under", "AREA"); li.energy = 14; li.color = (1.0, 0.86, 0.68); li.shape = "RECTANGLE"; li.size = 1.8; li.size_y = 0.05
 lo = link(bpy.data.objects.new("under", li)); lo.location = (1.1, 0.2, 1.48)
 # north run: base cabinets with the microwave and small appliances, wall cupboards, running on into the tall units over the books
-cabinet((1.9, LY - 0.3, 0.0), (3.6, 0.6, 0.86)); box("counter_n", (1.9, LY - 0.31, 0.88), (3.62, 0.64, 0.04), M["oak"], bevel=0.004)
+_k = snap()
+cabinet((2.0, LY - 0.3, 0.0), (3.8, 0.6, 0.86)); box("counter_n", (2.45, LY - 0.31, 0.88), (2.9, 0.64, 0.04), M["bar"], bevel=0.004); box("counter_oak", (0.55, LY - 0.31, 0.88), (0.92, 0.64, 0.04), M["oak"], bevel=0.004)
 for x in (0.7, 1.9, 3.1): box("cab_gap", (x, LY - 0.603, 0.43), (0.006, 0.004, 0.82), M["oak"], bevel=0)
 for x, w in ((0.7, 1.1), (1.95, 1.1)): box("upper", (x, LY - 0.18, 1.85), (w, 0.36, 0.7), M["white_lac"], bevel=0.004); box("upper_trim", (x, LY - 0.365, 1.85), (w - 0.1, 0.01, 0.6), M["oak"], bevel=0.002); box("upper_glass", (x, LY - 0.372, 1.85), (w - 0.2, 0.006, 0.5), M["white_plastic"], bevel=0)
 box("microwave", (1.95, LY - 0.25, 1.3), (0.52, 0.36, 0.3), M["steel"], bevel=0.006); box("mw_glass", (1.9, LY - 0.432, 1.3), (0.36, 0.004, 0.22), M["black_gloss"], bevel=0)
@@ -484,19 +518,20 @@ box("toaster", (0.6, LY - 0.3, 1.0), (0.3, 0.18, 0.2), M["black_gloss"], bevel=0
 box("blender_base", (1.4, LY - 0.3, 0.97), (0.16, 0.16, 0.14), M["white_plastic"], bevel=0.02); cyl("blender_jar", (1.4, LY - 0.3, 1.14), 0.06, 0.2, M["clear"], segs=20, r2=0.075)
 for i in range(12): bottle((2.3 + (i % 6) * 0.11, LY - 0.2 - (i // 6) * 0.13 + kr.uniform(-0.02, 0.02), 0.9), kr.uniform(0.22, 0.34), kr.uniform(0.03, 0.045), kr.choice(["clear", "green_glass", "amber", "clear"]), cap=kr.choice(["red", "white_plastic", "yellow"]), fill=kr.choice(["cola", "oil", "red_drink", None]))
 cyl("bowl", (3.2, LY - 0.38, 0.93), 0.11, 0.06, flat("teal", (0.05, 0.45, 0.45), 0.3, coat=0.6), segs=28, r2=0.14)
+shift(_k, lambda x, y: (x, y - (LY - KN)))
 # far end: the glazed door to the laundry
-window((0.0, 1.4), (0.0, 5.2), 0.0, H - 0.2, 3)
-box("laundry_floor", (-1.0, 3.3, -0.04), (2.0, 4.0, 0.1), M["concrete"], bevel=0); box("laundry_wall", (-2.0, 3.3, 1.2), (0.1, 4.0, 2.6), M["plaster"], bevel=0)
-box("washer", (-1.4, 4.6, 0.43), (0.6, 0.6, 0.86), M["white_plastic"], bevel=0.02); cyl("washer_door", (-1.09, 4.6, 0.45), 0.17, 0.03, M["black_gloss"], segs=28).rotation_euler.y = math.pi / 2
-blob("laundry_bag", (-1.4, 4.6, 0.86), (0.5, 0.5, 0.6), M["orange"], 9, 0.2); carton((-1.3, 2.6, 0), (0.6, 0.5, 0.45)); blob("recycling", (-1.0, 3.5, 0), (0.6, 0.5, 0.4), M["bag_white"], 2, 0.3)
-bulb((-1.0, 3.3, 2.2), 12, (0.9, 0.95, 1.0))
-for x, y in ((1.2, 3.3), (2.6, 3.3), (1.2, 1.6), (2.6, 5.0)): spot(x, y, 34)
+window((0.0, 0.75), (0.0, 2.75), 0.0, H - 0.2, 2)
+box("laundry_floor", (-1.0, 1.75, -0.04), (2.0, 4.0, 0.1), M["concrete"], bevel=0); box("laundry_wall", (-2.0, 1.75, 1.2), (0.1, 4.0, 2.6), M["plaster"], bevel=0)
+box("washer", (-1.4, 2.3, 0.43), (0.6, 0.6, 0.86), M["white_plastic"], bevel=0.02); cyl("washer_door", (-1.09, 2.3, 0.45), 0.17, 0.03, M["black_gloss"], segs=28).rotation_euler.y = math.pi / 2
+blob("laundry_bag", (-1.4, 2.3, 0.86), (0.5, 0.5, 0.6), M["orange"], 9, 0.2); carton((-1.3, 1.0, 0), (0.6, 0.5, 0.45)); blob("recycling", (-1.0, 1.6, 0), (0.6, 0.5, 0.4), M["bag_white"], 2, 0.3)
+bulb((-1.0, 1.75, 2.2), 12, (0.9, 0.95, 1.0))
+for x, y in ((0.9, 1.75), (2.2, 1.75), (3.5, 1.75)): spot(x, y, 34)
 
 # ----------------------------------------------------------------- the bar: concrete island + mess
-BX0, BX1, BY0, BY1, BZ = 3.95, 4.75, 3.2, 6.0, 1.0
+BX0, BX1, BY0, BY1, BZ = 4.25, 5.05, 1.1, 2.9, 1.0
 box("bar_top", ((BX0 + BX1) / 2, (BY0 + BY1) / 2, BZ - 0.06), (BX1 - BX0, BY1 - BY0, 0.12), M["bar"], bevel=0.006)
 box("bar_end", ((BX0 + BX1) / 2, BY0 + 0.07, (BZ - 0.12) / 2), (BX1 - BX0, 0.14, BZ - 0.12), M["bar"], bevel=0.006)
-cabinet((BX0 + 0.2, (BY0 + BY1) / 2 + 0.1, 0.0), (0.4, BY1 - BY0 - 0.25, BZ - 0.12))
+_b = snap()
 # low unit behind the bar against the wall, with the tall cupboards above and the towers of books between
 cabinet((4.2, LY - 0.3, 0.0), (1.1, 0.6, 0.9)); box("low_top", (4.2, LY - 0.31, 0.92), (1.12, 0.64, 0.04), M["bar"], bevel=0.004)
 box("tall_units", (3.9, LY - 0.2, 1.95), (1.7, 0.4, 0.95), M["white_lac"], bevel=0.004); box("tall_trim", (3.9, LY - 0.402, 1.9), (1.7, 0.006, 0.03), M["oak"], bevel=0)
@@ -507,14 +542,14 @@ bottle((4.2, 5.55, T), 0.34, 0.05, "clear", "red", "red_drink"); bottle((4.42, 5
 bottle((4.15, 4.9, T), 0.33, 0.045, "clear", "white_plastic", "cola"); bottle((4.55, 4.35, T), 0.22, 0.03, "clear", "white_plastic")
 for gx, gy in ((4.6, 5.0), (4.25, 4.5), (4.62, 3.85), (4.1, 4.15)): tumbler((gx, gy, T), 0.13, 0.036)
 for i in range(4):                                             # bananas
-    a = 0.5 + i * 0.16; c0 = Vector((4.38, 4.72, T + 0.02 + i * 0.004))
-    tube("banana", [tuple(c0 + Vector((math.cos(a + t * 0.9) * 0.09, math.sin(a + t * 0.9) * 0.09, 0.012 * math.sin(t * 3.1))) + Vector((i * 0.012, 0, 0))) for t in (0, 0.33, 0.66, 1.0)], 0.016, M["banana"], res=4)
+    a = 0.5 + i * 0.16; c0 = Vector((4.38, 4.72, T + 0.0165))
+    tube("banana", [tuple(c0 + Vector((math.cos(a + t * 0.9) * 0.09, math.sin(a + t * 0.9) * 0.09, 0.0)) + Vector((i * 0.034, 0, 0))) for t in (0, 0.33, 0.66, 1.0)], 0.016, M["banana"], res=8)
 for ox, oy in ((4.52, 5.72), (4.6, 5.66), (4.55, 5.62)): blob("orange_fruit", (ox, oy, T), (0.075, 0.075, 0.07), M["citrus"], 1, 0.02, flat_base=False).location.z = T + 0.036
 blob("bag_a", (4.25, 5.85, T), (0.3, 0.26, 0.17), M["bag_white"], 3, 0.3, 2.2); blob("bag_b", (4.6, 5.35, T), (0.22, 0.2, 0.12), M["bag_white"], 6, 0.35, 2.4)
 blob("chips_bar", (4.55, 5.9, T), (0.3, 0.2, 0.1), M["red"], 8, 0.15, 2.0); m_lime = flat("limes", (0.07, 0.13, 0.02), 0.5)
 for i in range(7): blob("lime_fruit", (4.12 + 0.05 * math.cos(i * 2.4) * (i > 0), 3.62 + 0.05 * math.sin(i * 2.4) * (i > 0), T + (0.045 if i == 6 else 0)), (0.055, 0.05, 0.05), m_lime, i, 0.04, flat_base=False).location.z += 0.025
 for i, (lx, ly, a) in enumerate(((4.3, 3.44, 0.2), (4.55, 3.40, -0.3), (4.42, 3.36, 0.9), (4.62, 3.66, 1.2))):
-    lf = blob("bread", (lx, ly, T + (0.085 if i == 2 else 0)), (0.27, 0.12, 0.105), M["bread"], 70 + i, 0.07, 3.0); lf.rotation_euler.z = a
+    lf = soft("bread", (lx, ly, T + 0.055 + (0.1 if i == 2 else 0)), (0.27, 0.115, 0.11), M["bread"], 0.045, rz=a)
     tw = blob("bread_twist", (lx + 0.15 * math.cos(a), ly + 0.15 * math.sin(a), T + 0.03 + (0.085 if i == 2 else 0)), (0.06, 0.05, 0.05), M["bag_white"], 80 + i, 0.4, 5.0)
 cyl("mug", (4.2, 4.3, T + 0.05), 0.04, 0.1, flat("mug", (0.75, 0.2, 0.1), 0.3, coat=0.6), segs=20); cyl("plate_bar", (4.45, 4.1, T + 0.008), 0.11, 0.014, M["white_lac"], segs=28)
 box("phone", (4.6, 4.6, T + 0.005), (0.075, 0.15, 0.009), M["black_gloss"], bevel=0.003, rz=0.4); box("papers", (4.22, 5.2, T + 0.006), (0.22, 0.3, 0.012), M["paper"], bevel=0, rz=0.15)
@@ -528,6 +563,7 @@ for i in range(14):
     elif k == 2: can(q, br_.choice(["red", "alu"]))
     elif k == 3: blob("wrap", q, (br_.uniform(0.1, 0.2), br_.uniform(0.08, 0.16), 0.06), M[br_.choice(["bag_white", "paper", "yellow", "red"])], i, 0.4, 3.0)
     else: box("card", (q[0], q[1], T + 0.004), (0.1, 0.15, 0.008), br_.choice(book_m), bevel=0.001, rz=br_.uniform(0, 3))
+shift(_b, lambda x, y: (x + 0.3, y - (LY - KN) if y >= 6.0 else 2.9 - (6.0 - y) * 1.8 / 2.8))
 def stool(c, rz):
     e = bpy.data.objects.new("stool", None); link(e); e.location = c; e.rotation_euler.z = rz
     for sx in (-0.17, 0.17):
@@ -536,8 +572,9 @@ def stool(c, rz):
     soft("st_seat", (0, 0, 0.75), (0.38, 0.38, 0.04), M["black_plastic"], 0.015, parent=e, sub=1)
     soft("st_back", (0, -0.19, 0.98), (0.36, 0.025, 0.2), M["black_plastic"], 0.01, parent=e, sub=1)
     for sx in (-0.16, 0.16): tube("st_up", [(sx, -0.17, 0.74), (sx, -0.19, 1.0)], 0.01, M["black_metal"], parent=e)
-stool((5.2, 3.75, 0), -math.pi / 2 + 0.25); stool((5.25, 4.55, 0), -math.pi / 2 - 0.1); stool((5.2, 5.4, 0), -math.pi / 2 + 0.5)
-carton((5.3, 2.75, 0), (0.36, 0.3, 0.3), "black_plastic", 0.3)
+# two stools a side, pushed in under the slab
+for sy, d in ((1.7, 0.04), (2.4, -0.05)): stool((BX0 + 0.13, sy, 0), -math.pi / 2 + d); stool((BX1 - 0.13, sy + 0.05, 0), math.pi / 2 - d)
+carton((3.95, 2.2, 0), (0.36, 0.3, 0.3), "black_plastic", 0.3)
 # the two fluted-glass pendants over the bar
 def pendant(x, y, z):
     cyl("p_rose", (x, y, H - 0.015), 0.06, 0.03, M["brass"], segs=24); tube("p_cable", [(x, y, H - 0.02), (x, y, z + 0.22)], 0.003, M["rubber"])
@@ -552,8 +589,8 @@ def pendant(x, y, z):
     f = cyl("p_fil", (x, y, z + 0.03), 0.006, 0.06, m_fil, segs=8); f.visible_shadow = False
     bulb((x, y, z + 0.03), 55, (1.0, 0.62, 0.3), None, 0.03)
 M["amber_shade"] = tinted("amber_shade", (0.95, 0.72, 0.42), 0.08)
-pendant(4.35, 4.0, 1.78); pendant(4.35, 5.2, 1.62)
-spot(4.4, 2.2, 30); spot(5.6, 1.2, 26)
+pendant(4.65, 1.6, 1.78); pendant(4.65, 2.45, 1.62)
+spot(4.6, 0.55, 24); spot(6.0, 2.2, 26); spot(5.9, 4.4, 20, 1.5)
 
 # ------------------------------------------------------------------------- sofa on the brick wall
 def sofa_module(c, s, back=None, rz=0.0):
@@ -564,12 +601,12 @@ def sofa_module(c, s, back=None, rz=0.0):
     if back: soft("s_back", (0, s[1] / 2 - 0.14, 0.68), (s[0] - 0.02, 0.26, 0.42), M["sofa"], 0.1, parent=e).rotation_euler.x = 0.12
     return e
 sofa_module((6.0, 6.0, 0), (1.15, 1.0), True); sofa_module((7.2, 6.0, 0), (1.15, 1.0), True); sofa_module((8.4, 6.0, 0), (1.15, 1.0), True)
-sofa_module((8.45, 4.85, 0), (1.05, 1.2)); sofa_module((7.25, 4.6, 0), (1.0, 0.9), False, 0.25)
+sofa_module((8.45, 4.85, 0), (1.05, 1.2))
 soft("pillow_a", (8.6, 6.05, 0.72), (0.5, 0.3, 0.42), M["sofa"], 0.12, rz=-0.3).rotation_euler.x = 0.4; soft("pillow_b", (5.75, 5.95, 0.7), (0.45, 0.25, 0.4), M["sofa"], 0.12, rz=0.2).rotation_euler.x = 0.3
 drape("blanket_lilac", (6.35, 5.95, 0.55), (0.9, 0.7), M["lilac"], 3, 0.3, 0.09); blob("blanket_heap", (6.55, 5.85, 0.56), (0.55, 0.45, 0.2), M["cream"], 5, 0.3, 2.2)
 drape("throw_green", (8.45, 5.3, 0.55), (0.9, 0.6), cloth_mat("green", (0.20, 0.24, 0.16), 500, 0.6), 7, 1.2, 0.08)
-blob("backpack", (7.3, 4.6, 0.54), (0.42, 0.34, 0.3), M["backpack"], 13, 0.15, 1.8); tube("bp_strap", [(7.15, 4.5, 0.6), (7.0, 4.35, 0.5), (6.95, 4.3, 0.2)], 0.012, M["lime"])
-blob("cap", (8.5, 4.6, 0.54), (0.2, 0.24, 0.1), M["black_plastic"], 2, 0.05)
+blob("backpack", (8.4, 4.7, 0.54), (0.42, 0.34, 0.3), M["backpack"], 13, 0.15, 1.8); tube("bp_strap", [(8.25, 4.6, 0.6), (8.05, 4.45, 0.5), (7.92, 4.4, 0.42)], 0.012, M["lime"])
+blob("cap", (8.6, 5.3, 0.54), (0.2, 0.24, 0.1), M["black_plastic"], 2, 0.05)
 sh = blob("shark", (8.1, 3.9, 0.0), (0.7, 0.24, 0.2), M["shark"], 21, 0.1, 1.2); sh.rotation_euler.z = 0.5
 box("shark_fin", (8.1, 3.9, 0.2), (0.12, 0.02, 0.12), M["shark"], bevel=0.008, rz=0.5).rotation_euler.y = 0.5
 for i, (sx, sy, a) in enumerate(((6.9, 4.0, 0.3), (7.05, 3.85, 1.0), (7.9, 3.55, -0.5), (8.0, 3.4, -0.2))): soft("shoe", (sx, sy, 0.045), (0.27, 0.1, 0.09), M["white_plastic"] if i > 1 else M["black_plastic"], 0.03, rz=a, sub=1)
@@ -580,7 +617,6 @@ blob("basket_stuff", (6.35, 4.75, 0.36), (0.4, 0.36, 0.16), M["bag_white"], 17, 
 cyl("side_table", (5.55, 5.3, 0.44), 0.2, 0.015, M["black_metal"], segs=28)
 for a in (0.5, 2.6, 4.7): tube("side_leg", [(5.55 + 0.15 * math.cos(a), 5.3 + 0.15 * math.sin(a), 0.44), (5.55 + 0.19 * math.cos(a), 5.3 + 0.19 * math.sin(a), 0)], 0.008, M["black_metal"])
 tumbler((5.52, 5.33, 0.45), 0.12, 0.034)
-box("hall_door", (5.3, LY - 0.005, 1.03), (0.8, 0.03, 2.06), flat("hall", (0.04, 0.04, 0.045), 0.6), bevel=0)
 for x in (5.2, 6.6, 8.0, 9.4): spot(x, 5.9, 20, 1.5)
 # the TV by the column, the oval wooden table, the painting leaning on the column, a small palm
 tvx, tvy = 7.05, 3.35
@@ -596,22 +632,31 @@ box("painting_blue", (6.822, 2.85, 0.5), (0.005, 0.45, 0.5), M["blue_box"], beve
 tube("floor_cable", [(6.9, 3.2, 0.006), (6.6, 2.6, 0.006), (7.2, 2.0, 0.006), (8.2, 2.3, 0.006), (8.6, 1.9, 0.006)], 0.004, M["rubber"])
 
 # ---------------------------------------------------------------------------- stair with the boxes
-SX0, SX1, SW, NS = 8.3, 6.15, 0.95, 13                     # foot at SX0, climbing west along the south wall
+# The stair leaves the room southwards, into its own well beside the end of the brick wall; black bars stand on the open (east)
+# edge of every tread; east of it the hallway starts.
+SXA, SXB, NS, RUN, RISE = 6.36, 7.31, 14, 0.27, 2.75 / 14
+def ty(i): return 0.5 - i * RUN
+def tz(i): return (i + 1) * RISE
 for i in range(NS):
-    x = SX0 + (SX1 - SX0) * (i + 0.5) / NS; z = (i + 1) * H / NS
-    box("tread", (x, 0.05 + SW / 2, z - 0.035), (abs(SX1 - SX0) / NS + 0.05, SW, 0.07), M["concrete"], bevel=0.004)
-    if i % 2 == 0: box("step_light", (x, 0.012, z + 0.09), (0.05, 0.006, 0.02), m_step, bevel=0); bulb((x, 0.05, z + 0.09), 0.25, (0.6, 0.75, 1.0))
-ang = math.atan2(H, abs(SX1 - SX0)); ln = math.hypot(H, SX1 - SX0)
-st = box("stringer", ((SX0 + SX1) / 2, 0.05 + SW - 0.03, H / 2 - 0.13), (ln, 0.06, 0.22), M["white_lac"], bevel=0.004); st.rotation_euler.y = ang
-for i in range(15): box("bar", (SX1 + 0.1 + i * 0.125, 0.05 + SW + 0.03, H / 2), (0.022, 0.022, H), M["black_metal"], bevel=0.003)
-# boxes parked on the lower steps: blue power stations and the Starlink cartons
-def tz(i): return (i + 1) * H / NS
-def tx(i): return SX0 + (SX1 - SX0) * (i + 0.5) / NS
-carton((tx(0), 0.55, tz(0)), (0.16, 0.4, 0.3), "blue_box", label="white_plastic"); carton((tx(1), 0.5, tz(1)), (0.16, 0.42, 0.32), "blue_box", label="white_plastic"); carton((tx(2), 0.55, tz(2)), (0.16, 0.4, 0.3), "blue_box", label="white_plastic")
-carton((tx(3), 0.5, tz(3)), (0.16, 0.6, 0.36)); carton((tx(4), 0.5, tz(4)), (0.16, 0.62, 0.34)); carton((tx(5), 0.5, tz(5)), (0.16, 0.5, 0.3))
-text("starlink", "STARLINK", (tx(3) + 0.085, 0.5, tz(3) + 0.15), 0.06, M["black_plastic"]).rotation_euler = (math.pi / 2, 0, math.pi / 2)
-cyl("gas2", (7.15, 0.45, 0.28), 0.15, 0.56, M["white_plastic"], segs=28, bevel=0.05); cyl("gas2_collar", (7.15, 0.45, 0.62), 0.09, 0.1, M["white_plastic"], segs=20)
-blob("yellow_bag", (7.6, 0.5, 0), (0.42, 0.34, 0.45), M["yellow"], 31, 0.2, 2.0); blob("black_bag", (7.3, 0.85, 0), (0.3, 0.22, 0.2), M["backpack"], 5, 0.2)
+    box("tread", ((SXA + SXB) / 2, ty(i), tz(i) - 0.035), (SXB - SXA, RUN + 0.04, 0.07), M["concrete"], bevel=0.004)
+    box("bar", (SXB - 0.03, ty(i), (tz(i) + 5.0) / 2), (0.022, 0.022, 5.0 - tz(i)), M["black_metal"], bevel=0.003)
+    if i % 2 == 1: box("step_light", (SXA - 0.05, ty(i), tz(i) + 0.12), (0.006, 0.05, 0.02), m_step, bevel=0); bulb((SXA + 0.02, ty(i), tz(i) + 0.12), 0.25, (0.6, 0.75, 1.0))
+ang = math.atan2(RISE, RUN); ln = math.hypot(RISE, RUN) * NS
+st = box("stringer", (SXB - 0.2, (ty(0) + ty(NS - 1)) / 2, (tz(0) + tz(NS - 1)) / 2 - 0.16), (0.06, ln, 0.22), M["white_lac"], bevel=0.004); st.rotation_euler.x = -ang
+st2 = box("stringer_w", (SXA + 0.06, (ty(0) + ty(NS - 1)) / 2, (tz(0) + tz(NS - 1)) / 2 - 0.16), (0.06, ln, 0.22), M["white_lac"], bevel=0.004); st2.rotation_euler.x = -ang
+# the well and the hallway: brick return with the badge, plaster beyond, the hall's own low ceiling
+box("pier_return", (6.2, -0.55, H / 2), (0.2, 0.7, H), M["brick"], bevel=0); box("well_w", (6.25, -2.3, 2.6), (0.1, 2.8, 5.2), M["plaster"], bevel=0); box("well_w_up", (6.25, -0.45, (H + 5.2) / 2), (0.1, 0.9, 5.2 - H), M["plaster"], bevel=0)
+box("well_s", (7.3, -3.75, 2.6), (2.4, 0.1, 5.2), M["plaster"], bevel=0); box("well_n_up", (6.85, -0.05, (H + 5.2) / 2), (1.1, 0.1, 5.2 - H), M["plaster"], bevel=0); box("well_cap", (6.85, -1.9, 5.25), (1.2, 3.8, 0.1), M["plaster"], bevel=0)
+box("well_e_up", (7.4, -1.9, (H + 5.2) / 2), (0.06, 3.7, 5.2 - H), M["plaster"], bevel=0); box("hall_ceiling", (7.93, -1.9, H + 0.05), (1.06, 3.7, 0.1), M["plaster"], bevel=0)
+box("hall_e", (8.45, -1.9, H / 2), (0.1, 3.7, H), M["grey_wall"], bevel=0); box("hall_jamb", (8.37, -0.08, H / 2), (0.06, 0.2, H), M["oak"], bevel=0.004)
+box("upper_floor", (6.85, -3.3, 2.7), (1.1, 0.8, 0.1), M["concrete"], bevel=0); bulb((6.85, -2.6, 4.4), 18, (1.0, 0.72, 0.42)); bulb((7.9, -2.6, 2.1), 1.2, (1.0, 0.8, 0.6))
+# boxes parked on the lower steps, on the side of the bars: blue power stations, the Starlink cartons behind them
+carton((7.08, ty(0), tz(0)), (0.4, 0.2, 0.3), "blue_box", label="white_plastic"); carton((7.08, ty(1), tz(1)), (0.42, 0.2, 0.32), "blue_box", label="white_plastic"); carton((7.08, ty(2), tz(2)), (0.4, 0.2, 0.3), "blue_box", label="white_plastic")
+carton((6.62, ty(1), tz(1)), (0.46, 0.22, 0.36)); carton((6.62, ty(2), tz(2)), (0.48, 0.22, 0.34)); carton((6.75, ty(3), tz(3)), (0.6, 0.22, 0.3)); carton((6.75, ty(4), tz(4)), (0.5, 0.22, 0.3))
+text("starlink", "STARLINK", (6.62, ty(1) + 0.112, tz(1) + 0.15), 0.06, M["black_plastic"]).rotation_euler = (math.pi / 2, 0, math.pi)
+# at the mouth of the hallway, half under the stair: the white gas bottle, the yellow bag, a black one
+cyl("gas2", (7.6, -0.55, 0.28), 0.15, 0.56, M["white_plastic"], segs=28, bevel=0.05); cyl("gas2_collar", (7.6, -0.55, 0.62), 0.09, 0.1, M["white_plastic"], segs=20)
+blob("yellow_bag", (7.95, -0.3, 0), (0.42, 0.34, 0.45), M["yellow"], 31, 0.2, 2.0); blob("black_bag", (7.65, -0.05, 0), (0.3, 0.22, 0.2), M["backpack"], 5, 0.2)
 
 # ------------------------------------------------------- the desk end: zigzag of bulbs on concrete
 ZZ = [(8.7, 1.55), (9.0, 1.2), (9.3, 2.05), (9.6, 1.35), (9.9, 1.15), (10.2, 1.85), (10.45, 2.1), (10.7, 1.4), (11.0, 1.2), (11.3, 1.75)]
@@ -631,21 +676,41 @@ for sx in (-1.25, 1.25):
     for sy in (-0.38, 0.38): tube("desk_leg", [(9.6 + sx, 2.35 + sy, 0.72), (9.6 + sx * 1.03, 2.35 + sy * 1.05, 0)], 0.018, M["white_frame"])
     tube("desk_bar", [(9.6 + sx, 2.35 - 0.38, 0.35), (9.6 + sx, 2.35 + 0.38, 0.35)], 0.012, M["white_frame"])
 def office_chair(c, rz, gaming=False):
+    """five-star base on castors, gas lift, mechanism, then either the tall mesh-back task chair or the bucket gaming chair"""
     e = bpy.data.objects.new("ochair", None); link(e); e.location = c; e.rotation_euler.z = rz
+    BP, MS = M["black_plastic"], M["mesh"]
     for i in range(5):
-        an = i * 1.2566; tube("oc_spoke", [(0, 0, 0.09), (0.3 * math.cos(an), 0.3 * math.sin(an), 0.05)], 0.014, M["black_plastic"], parent=e)
-        cyl("oc_wheel", (0.3 * math.cos(an), 0.3 * math.sin(an), 0.028), 0.028, 0.04, M["black_plastic"], segs=12, parent=e).rotation_euler = (math.pi / 2, 0, an)
-    cyl("oc_col", (0, 0, 0.27), 0.022, 0.36, M["alu"], segs=12, parent=e)
-    soft("oc_seat", (0, 0, 0.48), (0.5, 0.5, 0.09 if gaming else 0.06), M["mesh"], 0.03, parent=e)
+        an = i * 1.2566 + 0.3; cx, cy = math.cos(an), math.sin(an)
+        tube("oc_spoke", [(0.03 * cx, 0.03 * cy, 0.115), (0.17 * cx, 0.17 * cy, 0.1), (0.31 * cx, 0.31 * cy, 0.07)], 0.017, BP, parent=e)
+        cyl("oc_stem", (0.31 * cx, 0.31 * cy, 0.06), 0.007, 0.03, M["steel"], segs=8, parent=e)
+        for o in (-0.014, 0.014): cyl("oc_wheel", (0.31 * cx - o * cy, 0.31 * cy + o * cx, 0.027), 0.027, 0.02, M["rubber"], segs=16, parent=e).rotation_euler = (math.pi / 2, 0, an)
+    cyl("oc_hub", (0, 0, 0.115), 0.036, 0.05, BP, segs=16, parent=e); cyl("oc_col", (0, 0, 0.24), 0.026, 0.2, BP, segs=14, parent=e); cyl("oc_piston", (0, 0, 0.37), 0.014, 0.1, M["steel"], segs=12, parent=e)
+    box("oc_mech", (0, -0.02, 0.425), (0.2, 0.27, 0.04), BP, bevel=0.01, parent=e); tube("oc_lever", [(0.09, 0.03, 0.42), (0.23, 0.05, 0.415), (0.27, 0.05, 0.4)], 0.006, BP, parent=e)
+    soft("oc_seat", (0, 0.02, 0.49), (0.5, 0.48, 0.09), MS, 0.04, parent=e)
+    tube("oc_spine", [(0, -0.12, 0.43), (0, -0.25, 0.44), (0, -0.3, 0.52), (0, -0.3, 0.66)], 0.022, BP, parent=e)
+    for sx in (-1, 1):
+        tube("oc_arm", [(sx * 0.2, -0.06, 0.44), (sx * 0.3, -0.06, 0.46), (sx * 0.3, -0.06, 0.64), (sx * 0.3, -0.04, 0.685)], 0.013, BP, parent=e)
+        soft("oc_armpad", (sx * 0.3, 0.02, 0.7), (0.065, 0.27, 0.03), BP, 0.012, parent=e, sub=1)
     if gaming:
-        bk = soft("oc_back", (0, -0.27, 0.95), (0.52, 0.1, 0.85), M["mesh"], 0.05, parent=e); bk.rotation_euler.x = -0.14
-        soft("oc_wing_l", (-0.26, -0.22, 0.95), (0.07, 0.16, 0.6), M["mesh"], 0.03, parent=e).rotation_euler.x = -0.14; soft("oc_wing_r", (0.26, -0.22, 0.95), (0.07, 0.16, 0.6), M["mesh"], 0.03, parent=e).rotation_euler.x = -0.14
-        soft("oc_head", (0, -0.24, 1.28), (0.28, 0.08, 0.14), M["black_plastic"], 0.03, parent=e)
+        soft("oc_bolster", (-0.235, 0.03, 0.525), (0.07, 0.44, 0.1), MS, 0.03, parent=e); soft("oc_bolster", (0.235, 0.03, 0.525), (0.07, 0.44, 0.1), MS, 0.03, parent=e)
+        g = bpy.data.objects.new("g_back", None); link(g, e); g.location = (0, -0.27, 0.55); g.rotation_euler.x = -0.16
+        soft("oc_back", (0, 0, 0.42), (0.48, 0.1, 0.84), MS, 0.05, parent=g)
+        for sx in (-1, 1):
+            soft("oc_wing_lo", (sx * 0.235, 0.045, 0.2), (0.08, 0.15, 0.34), MS, 0.035, parent=g); soft("oc_wing_hi", (sx * 0.25, 0.045, 0.6), (0.1, 0.15, 0.34), MS, 0.04, parent=g)
+        soft("oc_headrest", (0, 0.065, 0.76), (0.26, 0.07, 0.15), BP, 0.03, parent=g); soft("oc_lumbar", (0, 0.07, 0.2), (0.3, 0.08, 0.16), BP, 0.035, parent=g)
+        for sx in (-0.1, 0.1): box("oc_slot", (sx, 0.0, 0.8), (0.05, 0.104, 0.09), BP, bevel=0.01, parent=g)
     else:
-        bk = soft("oc_back", (0, -0.26, 0.86), (0.46, 0.035, 0.6), M["mesh"], 0.015, parent=e); bk.rotation_euler.x = -0.12
-        tube("oc_spine", [(0, -0.2, 0.46), (0, -0.3, 0.6), (0, -0.29, 0.95)], 0.02, M["black_plastic"], parent=e)
-    for sx in (-0.28, 0.28):
-        tube("oc_arm", [(sx, -0.05, 0.47), (sx, -0.05, 0.68), (sx, 0.12, 0.69)], 0.014, M["black_plastic"], parent=e)
+        # tall mesh back: a tube frame, narrower at the top, bowed for the lumbar, with the mesh stretched inside it
+        def bp(t, k=1.0):
+            u, v = _sq(t, 5.0); z = 0.93 + v * k * 0.36; w = (0.21 - 0.045 * (v * 0.5 + 0.5)) * k
+            return (u * w, -0.27 - 0.09 * (z - 0.6) + 0.035 * math.sin((z - 0.57) * 4.3) - 0.03 * (1 - (u * k) ** 2) * 0.6, z)
+        n = 40; tube("oc_frame", [bp(i / n * 6.2832) for i in range(n)], 0.013, BP, cyclic=True, parent=e)
+        bm = bmesh.new(); rings = [[bm.verts.new(bp(i / n * 6.2832, k)) for i in range(n)] for k in (0.25, 0.5, 0.75, 1.0)]; cc = bm.verts.new(bp(0, 0))
+        for i in range(n): bm.faces.new((cc, rings[0][i], rings[0][(i + 1) % n]))
+        for a_, b_ in zip(rings, rings[1:]):
+            for i in range(n): bm.faces.new((a_[i], b_[i], b_[(i + 1) % n], a_[(i + 1) % n]))
+        mesh_obj("oc_mesh", bm, [MS], smooth=True, parent=e)
+        soft("oc_lumbar", (0, -0.315, 0.74), (0.3, 0.03, 0.1), BP, 0.012, parent=e, sub=1)
     return e
 office_chair((10.0, 1.4, 0), 0.25, True); office_chair((9.0, 1.45, 0), -0.3); office_chair((8.9, 3.25, 0), 2.8); office_chair((10.6, 3.3, 0), 3.5)
 def laptop(c, rz, open_=True, mat="alu"):
@@ -677,10 +742,10 @@ for i in range(12): an = i * 0.5236; tube("heater_wire", [(11.05 + 0.155 * math.
 cyl("heater_cap", (11.05, 2.05, 1.25), 0.17, 0.04, M["steel"], segs=28, bevel=0.01)
 soft("purifier", (10.55, 0.4, 0.39), (0.3, 0.3, 0.78), M["white_plastic"], 0.05, sub=1); cyl("purifier_top", (10.55, 0.4, 0.785), 0.11, 0.01, M["black_plastic"], segs=24)
 for i in range(5):
-    box("cube", (8.95, 0.33, 0.17 + i * 0.335), (0.45, 0.36, 0.32), tinted("smoke", (0.30, 0.30, 0.32), 0.12), bevel=0.004)
-    for sx in (-0.225, 0.225): box("cube_frame", (8.95 + sx, 0.33, 0.17 + i * 0.335), (0.012, 0.37, 0.33), M["black_plastic"], bevel=0)
-    blob("cube_stuff", (8.95, 0.33, 0.03 + i * 0.335), (0.34, 0.28, 0.2), r_ := M[["cream", "backpack", "lilac", "bag_white", "sofa"][i]], i, 0.25)
-box("speaker", (8.35, 0.45, 0.3), (0.34, 0.3, 0.6), M["black_plastic"], bevel=0.03); cyl("fan", (9.4, 0.45, 0.11), 0.1, 0.05, M["white_plastic"], segs=24).rotation_euler.x = math.pi / 2
+    box("cube", (9.15, 0.33, 0.17 + i * 0.335), (0.45, 0.36, 0.32), tinted("smoke", (0.30, 0.30, 0.32), 0.12), bevel=0.004)
+    for sx in (-0.225, 0.225): box("cube_frame", (9.15 + sx, 0.33, 0.17 + i * 0.335), (0.012, 0.37, 0.33), M["black_plastic"], bevel=0)
+    blob("cube_stuff", (9.15, 0.33, 0.03 + i * 0.335), (0.34, 0.28, 0.2), r_ := M[["cream", "backpack", "lilac", "bag_white", "sofa"][i]], i, 0.25)
+box("speaker", (8.68, 0.4, 0.3), (0.34, 0.3, 0.6), M["black_plastic"], bevel=0.03); cyl("fan", (9.4, 0.45, 0.11), 0.1, 0.05, M["white_plastic"], segs=24).rotation_euler.x = math.pi / 2
 cyl("fan_ring", (9.4, 0.476, 0.11), 0.07, 0.004, m_blue, segs=24).rotation_euler.x = math.pi / 2; bulb((9.4, 0.6, 0.12), 0.6, (0.1, 0.3, 1.0))
 carton((10.1, 0.3, 0), (0.22, 0.16, 0.28), "red"); box("power_strip", (9.8, 0.2, 0.02), (0.3, 0.06, 0.04), M["white_plastic"], bevel=0.008)
 tube("strip_cable", [(9.8, 0.2, 0.01), (9.5, 0.6, 0.006), (9.9, 1.1, 0.006), (9.3, 1.6, 0.006)], 0.004, M["white_plastic"])
@@ -695,7 +760,7 @@ blob("beanbag_a", (9.4, LY + 1.5, 0), (1.0, 0.95, 0.6), M["beanbag"], 51, 0.16, 
 bulb((9.5, LY + 1.4, 2.3), 4, (1.0, 0.8, 0.6))
 def city_mat(name, wall, share):
     m, nt, p = new_mat(name); uv, co = wall_uv(nt); sp = N(nt, "ShaderNodeSeparateXYZ"); nt.links.new(uv, sp.inputs[0])
-    cu = mth(nt, "DIVIDE", sp.outputs["X"], 3.1); cv = mth(nt, "DIVIDE", sp.outputs["Y"], 2.75); fu = mth(nt, "FRACT", cu); fv = mth(nt, "FRACT", cv)
+    cu = mth(nt, "DIVIDE", sp.outputs["X"], 1.5); cv = mth(nt, "DIVIDE", sp.outputs["Y"], 1.4); fu = mth(nt, "FRACT", cu); fv = mth(nt, "FRACT", cv)
     isw = mth(nt, "MULTIPLY", mth(nt, "LESS_THAN", mth(nt, "ABSOLUTE", mth(nt, "SUBTRACT", fu, 0.5)), 0.27), mth(nt, "LESS_THAN", mth(nt, "ABSOLUTE", mth(nt, "SUBTRACT", fv, 0.5)), 0.24))
     cell = N(nt, "ShaderNodeCombineXYZ"); nt.links.new(mth(nt, "FLOOR", cu), cell.inputs[0]); nt.links.new(mth(nt, "FLOOR", cv), cell.inputs[1])
     oi = N(nt, "ShaderNodeObjectInfo"); nt.links.new(oi.outputs["Random"], cell.inputs[2]); wn = N(nt, "ShaderNodeTexWhiteNoise"); nt.links.new(cell.outputs[0], wn.inputs["Vector"])
@@ -703,7 +768,7 @@ def city_mat(name, wall, share):
     col = N(nt, "ShaderNodeMix", data_type="RGBA"); nt.links.new(isw, col.inputs["Factor"]); col.inputs["A"].default_value = (*wall, 1); col.inputs["B"].default_value = (0.01, 0.012, 0.02, 1)
     nt.links.new(col.outputs["Result"], p.inputs["Base Color"]); p.inputs["Roughness"].default_value = 0.6
     warm = N(nt, "ShaderNodeMix", data_type="RGBA"); nt.links.new(wn.outputs["Value"], warm.inputs["Factor"]); warm.inputs["A"].default_value = (1.0, 0.55, 0.22, 1); warm.inputs["B"].default_value = (0.8, 0.85, 1.0, 1)
-    nt.links.new(warm.outputs["Result"], p.inputs["Emission Color"]); nt.links.new(mth(nt, "MULTIPLY", lit, 1.6), p.inputs["Emission Strength"])
+    nt.links.new(warm.outputs["Result"], p.inputs["Emission Color"]); nt.links.new(mth(nt, "MULTIPLY", lit, 1.0), p.inputs["Emission Strength"])
     return m
 cm = [city_mat("city_a", (0.10, 0.04, 0.03), 0.3), city_mat("city_b", (0.14, 0.12, 0.09), 0.25)]
 for i, (cx, cy, w, d, top) in enumerate((q[0] + 34, q[1] + 26, q[2], q[3], q[4]) for q in ((30, 34, 20, 18, 30), (4, 44, 22, 16, 22), (52, 10, 18, 22, 34), (-20, 50, 20, 18, 26), (60, 50, 22, 20, 40), (28, 80, 26, 20, 30), (80, -10, 20, 24, 28), (-4, 90, 24, 20, 36), (70, 90, 24, 22, 44))):
@@ -722,11 +787,12 @@ world = bpy.data.worlds.new("night"); scene.world = world; world.use_nodes = Tru
 bg = world.node_tree.nodes["Background"]; bg.inputs["Color"].default_value = (0.012, 0.02, 0.07, 1); bg.inputs["Strength"].default_value = 0.6
 pos, look, lens, fstop, focus = {
     "living":     ((11.0, 4.75, 1.5), (4.4, 3.3, 1.0), 20.0, 2.8, (7.3, 4.6, 0.6)),        # from the desk window down the whole room
-    "barra":      ((3.55, 2.75, 1.5), (5.5, 6.2, 0.95), 20.0, 2.4, (4.4, 4.4, 1.05)),         # over the mess on the bar to the lamps and the sofa
+    "barra":      ((3.75, 0.75, 1.5), (6.6, 5.6, 0.9), 20.0, 2.4, (4.65, 2.0, 1.05)),          # over the mess on the bar to the lamps and the sofa
     "escritorio": ((7.75, 3.7, 1.4), (10.1, 0.7, 1.05), 22.0, 2.4, (9.8, 2.3, 0.8)),        # the desk under the zigzag of bulbs
-    "cocina":     ((4.5, 1.7, 1.5), (1.0, 0.2, 1.2), 22.0, 2.8, (2.0, 0.5, 1.2)),           # into the galley, the 26 sign over the range
-    "detalle":    ((4.95, 3.55, 1.22), (4.3, 5.6, 1.02), 50.0, 1.8, (4.38, 4.72, 1.03)),    # close on the bananas and bottles
-    "escalera":   ((8.6, 3.3, 1.45), (7.0, 0.2, 0.95), 22.0, 2.8, (7.6, 0.6, 0.8)),           # the stair with the boxes
+    "cocina":     ((4.35, 0.8, 1.5), (0.4, 1.5, 1.1), 18.0, 2.8, (2.0, 1.0, 1.1)),            # into the galley from the front door
+    "detalle":    ((5.3, 1.3, 1.22), (4.6, 2.7, 1.02), 50.0, 1.8, (4.68, 2.08, 1.03)),       # close on the bananas and bottles
+    "escalera":   ((8.3, 3.1, 1.45), (6.95, -0.8, 1.15), 22.0, 2.8, (6.9, 0.3, 0.6)),         # the stair going up into its well, the hallway beside it
+    "planta":     ((5.75, 2.2, 30.0), (5.75, 2.21, 0.0), 50.0, 16.0, (5.75, 2.2, 0.0)),        # straight down, ceiling hidden: the floor plan
 }[CAM]
 cam_d = bpy.data.cameras.new("cam"); cam = link(bpy.data.objects.new("cam", cam_d)); scene.camera = cam
 cam_d.sensor_width = 36.0; cam_d.lens = arg("--lens", lens, 1, float); cam.location = pos
@@ -734,6 +800,9 @@ cam.rotation_euler = (Vector(look) - Vector(pos)).to_track_quat("-Z", "Y").to_eu
 cam_d.dof.use_dof = True; cam_d.dof.aperture_fstop = fstop; cam_d.dof.focus_distance = (Vector(focus) - Vector(pos)).length
 cam_d.clip_start = 0.02; cam_d.clip_end = 600
 hide_sources()
+if CAM == "planta":
+    for o in bpy.data.objects:
+        if o.name.split(".")[0] in ("ceiling", "hall_ceiling", "well_cap", "balcony_ceiling", "haze", "upper_floor"): o.hide_render = True
 
 scene.render.engine = "CYCLES"; cy = scene.cycles
 try:
