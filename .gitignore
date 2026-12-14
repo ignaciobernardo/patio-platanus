@@ -7,6 +7,8 @@ __pycache__/
 # secrets and sign-up data never go in the repository
 .env
 .env.*
+# the example lists the variables with placeholders only, and it is tracked
+!.env.example
 deploy-poker/api/data/
 tools/*.png
 # over GitHub's 100 MB limit: the scene file is written by blender/patio.py, the tree is the Poly Haven model "jacaranda_tree" (CC0)

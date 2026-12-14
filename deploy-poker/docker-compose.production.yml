@@ -19,6 +19,9 @@ services:
       dockerfile: Dockerfile.api
     container_name: poker-api
     restart: unless-stopped
+    # Mailgun y el correo de confirmación (ver .env.example). El .env vive solo en el servidor: el deploy lo crea vacío si falta
+    # y rsync no lo pisa. Vacío o sin la llave, el servicio parte igual y no envía correos.
+    env_file: [.env]
     volumes: [poker-data:/data]
     networks: [npm]
     logging: *log

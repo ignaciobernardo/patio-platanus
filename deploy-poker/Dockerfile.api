@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1
-# Inscripciones de poker.platan.us: un archivo de Node sin dependencias, con SQLite en un volumen.
+# Inscripciones de poker.platan.us: Node sin dependencias, con SQLite en un volumen. Las variables de Mailgun llegan por el .env del compose.
 FROM node:24-alpine
 WORKDIR /app
-COPY api/server.mjs ./
+# El servicio, el correo de confirmación y sus diseños. Las pruebas (api/*.test.mjs) no entran.
+COPY api/server.mjs api/correo.mjs api/envio.mjs ./
+COPY api/correos/ ./correos/
 ENV PORT=8145 DB_PATH=/data/inscripciones.db NODE_NO_WARNINGS=1
 RUN mkdir /data && chown node:node /data
 USER node

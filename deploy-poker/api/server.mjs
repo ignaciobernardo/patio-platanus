@@ -1,5 +1,6 @@
-// Sign-ups for Platanus Poker Night. One file, no dependencies: Node's own http and sqlite.
-//   POST /api/inscripciones   the form on the page (JSON)
+// Sign-ups for Platanus Poker Night. No dependencies: Node's own http, sqlite and fetch.
+// This file is the service; correo.mjs writes the confirmation email (the designs are in correos/) and envio.mjs posts it to Mailgun.
+//   POST /api/inscripciones   the form on the page (JSON). It answers first; the confirmation email goes out afterwards and its outcome is kept on the row.
 //   GET  /api/health          for the container health check
 //   GET  /admin, /admin.csv   the list, for signed-in admins
 //   GET|POST /admin/login, POST /admin/logout   email + password, the way forum.platan.us/admin does it:
@@ -7,12 +8,20 @@
 // Admins are made from the command line (inside the container: docker exec poker-api node server.mjs admin:create correo@platan.us):
 //   node server.mjs admin:create <correo> [contraseña]   creates the admin or resets the password, and prints it
 //   node server.mjs admin:list | admin:delete <correo>
-// Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only).
+// The confirmation email, from the same command line:
+//   node server.mjs correo:probar <destino>      sends it with made-up data to one address, to see it in a real inbox
+//   node server.mjs correo:anteriores            counts the people who signed up while no email was going out (rows marked `anterior`); sends nothing
+//   node server.mjs correo:anteriores enviar     sends it to them, one per address. Nothing else ever writes to them: not the start, not the retries.
+// Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
+//      MAILGUN_API_KEY, MAILGUN_DOMAIN, MAIL_FROM (without any of the three no email is sent and the rest works the same),
+//      MAILGUN_BASE_URL (https://api.mailgun.net), MAIL_REPLY_TO (optional), CORREO_DISENO (hoja | noche | texto; default hoja).
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { timingSafeEqual, scryptSync, randomBytes, createHash } from "node:crypto";
+import { cargaDiseno, MUESTRA } from "./correo.mjs";
+import { configuracion, enviar, enviable } from "./envio.mjs";
 
 const PORT = +(process.env.PORT || 8145), DB_PATH = process.env.DB_PATH || "./data/inscripciones.db";
 const CORS = process.env.CORS_ORIGIN || "", SEGURA = process.env.INSECURE_COOKIE ? "" : " Secure;";
@@ -20,18 +29,25 @@ const NIVELES = ["nunca jugué", "beginner", "medium", "pro"], ROLES = ["inverso
 
 if (DB_PATH !== ":memory:") mkdirSync(dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
-db.exec(`PRAGMA journal_mode = WAL;
+db.exec(`PRAGMA busy_timeout = 4000;
+PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS inscripciones (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   nombre TEXT NOT NULL, correo TEXT NOT NULL DEFAULT '', linkedin TEXT NOT NULL DEFAULT '', x TEXT NOT NULL DEFAULT '',
-  nivel TEXT NOT NULL, rol TEXT NOT NULL DEFAULT '', alimentacion TEXT NOT NULL DEFAULT ''
+  nivel TEXT NOT NULL, rol TEXT NOT NULL DEFAULT '', alimentacion TEXT NOT NULL DEFAULT '',
+  aviso TEXT NOT NULL DEFAULT 'anterior', aviso_fecha TEXT NOT NULL DEFAULT '', aviso_detalle TEXT NOT NULL DEFAULT '', aviso_intentos INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY AUTOINCREMENT, correo TEXT NOT NULL UNIQUE COLLATE NOCASE, clave TEXT NOT NULL, creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
 CREATE TABLE IF NOT EXISTS sesiones (token TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE, vence INTEGER NOT NULL);
 PRAGMA foreign_keys = ON;`);
-if (!db.prepare("PRAGMA table_info(inscripciones)").all().some(c => c.name === "correo")) db.exec("ALTER TABLE inscripciones ADD COLUMN correo TEXT NOT NULL DEFAULT ''");   // databases made before the field existed
-const insertar = db.prepare("INSERT INTO inscripciones (nombre, correo, linkedin, x, nivel, rol, alimentacion) VALUES (?, ?, ?, ?, ?, ?, ?)");
+// Databases made before a field existed get it here. The confirmation email's state is in `aviso`: '' pending · enviado · error · repetido · anterior.
+// Its default is 'anterior' on purpose: adding the column marks every row that was already there, in the same step, as someone who signed up before the emails,
+// and those are never sent on their own (only `correo:anteriores enviar` does it). A row is pending only when the sign-up below says so.
+const columnas = db.prepare("PRAGMA table_info(inscripciones)").all().map(c => c.name);
+for (const [c, tipo] of [["correo", "TEXT NOT NULL DEFAULT ''"], ["aviso", "TEXT NOT NULL DEFAULT 'anterior'"], ["aviso_fecha", "TEXT NOT NULL DEFAULT ''"], ["aviso_detalle", "TEXT NOT NULL DEFAULT ''"], ["aviso_intentos", "INTEGER NOT NULL DEFAULT 0"]])
+  if (!columnas.includes(c)) db.exec(`ALTER TABLE inscripciones ADD COLUMN ${c} ${tipo}`);
+const insertar = db.prepare("INSERT INTO inscripciones (nombre, correo, linkedin, x, nivel, rol, alimentacion, aviso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
 const todas = db.prepare("SELECT * FROM inscripciones ORDER BY id");
 
 const limpio = (v, max) => typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
@@ -104,13 +120,63 @@ const paginaEntrar = (error = "", correo = "") => hoja("Entrar · Poker Night", 
 <label>Correo<input name="correo" type="email" autocomplete="username" required autofocus value="${esc(correo)}"></label>
 <label>Contraseña<input name="clave" type="password" autocomplete="current-password" required></label>
 <button type="submit">Entrar</button></form></main>`);
-const COLS = [["creado", "Fecha"], ["nombre", "Nombre"], ["correo", "Correo"], ["linkedin", "LinkedIn"], ["x", "X"], ["nivel", "Nivel"], ["rol", "Soy"], ["alimentacion", "Alimentación"]];
+const COLS = [["creado", "Fecha"], ["nombre", "Nombre"], ["correo", "Correo"], ["linkedin", "LinkedIn"], ["x", "X"], ["nivel", "Nivel"], ["rol", "Soy"], ["alimentacion", "Alimentación"], ["aviso", "Confirmación"]];
+const AVISOS = { "": "Pendiente", enviado: "Enviado", error: "Error", repetido: "Ya enviado (repetido)", anterior: "No enviado (anterior)" };   // what the organisers read in the last column
 const fecha = new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" });
-const enlace = (c, v) => { if (!v) return ""; const t = esc(v); if (c === "correo") return `<a href="mailto:${t}">${t}</a>`; if (c === "x") return `<a href="https://x.com/${encodeURIComponent(v)}" rel="noreferrer">@${t}</a>`; if (c === "linkedin") { const u = /^https?:\/\//i.test(v) ? v : "https://" + v.replace(/^\/+/, ""); return /^https?:\/\/([\w-]+\.)*linkedin\.com(\/|$)/i.test(u) ? `<a href="${esc(u)}" rel="noreferrer">${t}</a>` : t; } if (c === "creado") { const d = new Date(v); return isNaN(d) ? t : esc(fecha.format(d)); } return t; };
+const enlace = (c, v, f) => { if (c === "aviso") return esc(AVISOS[v] ?? v) + (v === "error" && f.aviso_detalle ? ": " + esc(f.aviso_detalle) : ""); if (!v) return ""; const t = esc(v); if (c === "correo") return `<a href="mailto:${t}">${t}</a>`; if (c === "x") return `<a href="https://x.com/${encodeURIComponent(v)}" rel="noreferrer">@${t}</a>`; if (c === "linkedin") { const u = /^https?:\/\//i.test(v) ? v : "https://" + v.replace(/^\/+/, ""); return /^https?:\/\/([\w-]+\.)*linkedin\.com(\/|$)/i.test(u) ? `<a href="${esc(u)}" rel="noreferrer">${t}</a>` : t; } if (c === "creado") { const d = new Date(v); return isNaN(d) ? t : esc(fecha.format(d)); } return t; };
 const paginaLista = (quien, filas) => hoja("Inscripciones · Poker Night", `<main class="panel"><header class="arriba"><div class="marca" style="margin:0">${MARCA}</div>
 <form method="post" action="/admin/logout"><span>${esc(quien.correo)}</span><button type="submit" class="suave">Salir</button></form></header>
 <div class="cuenta"><h1>Inscripciones Poker Night 2026</h1><p>${filas.length} ${filas.length === 1 ? "persona" : "personas"}</p>${filas.length ? '<a href="/admin.csv">Descargar CSV</a>' : ""}</div>
-${filas.length ? `<div class="tabla"><table><thead><tr>${COLS.map(([, t]) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${filas.map(f => `<tr>${COLS.map(([c]) => `<td${c === "nombre" ? ' class="n"' : c === "creado" ? ' class="f"' : ""}>${enlace(c, f[c])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : '<p class="vacio">Todavía no hay inscripciones.</p>'}</main>`);
+${filas.length ? `<div class="tabla"><table><thead><tr>${COLS.map(([, t]) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${filas.map(f => `<tr>${COLS.map(([c]) => `<td${c === "nombre" ? ' class="n"' : c === "creado" ? ' class="f"' : ""}>${enlace(c, f[c], f)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : '<p class="vacio">Todavía no hay inscripciones.</p>'}</main>`);
+
+// ---- the confirmation email. Only a sign-up that arrives while sending is on makes a pending row (aviso = ''), and only pending rows are sent on their own:
+// once right after the answer, and again by barrer() when Mailgun failed or a restart left them halfway. One email per address: a second sign-up with an
+// address that has its email, or is getting it, is `repetido`, so the form cannot be used to fill someone's inbox.
+const ENVIO = configuracion(), DISENO = cargaDiseno();         // DISENO is a promise that never rejects: a broken design becomes the plain one
+const INTENTOS = 4, ESPERAS = [60e3, 300e3, 1200e3], PAUSA = 400;   // a try right after the sign-up, then 1, 5 and 20 minutes later; after the fourth the row stays in `error`. PAUSA: between two messages of correo:anteriores
+const ya = () => new Date().toISOString().slice(0, 19) + "Z";  // same shape as `creado`
+const enCamino = db.prepare("SELECT 1 FROM inscripciones WHERE correo = ? AND aviso IN ('', 'enviado') LIMIT 1"), yaEnviado = db.prepare("SELECT 1 FROM inscripciones WHERE correo = ? AND aviso = 'enviado' LIMIT 1");
+const pendientes = db.prepare("SELECT * FROM inscripciones WHERE aviso = '' ORDER BY id");   // never `anterior`: those wait for the command
+const toma = db.prepare("UPDATE inscripciones SET aviso_intentos = aviso_intentos + 1, aviso_fecha = ? WHERE id = ? AND aviso = '' AND aviso_intentos = ?");
+const cierra = db.prepare("UPDATE inscripciones SET aviso = ?, aviso_fecha = ?, aviso_detalle = ? WHERE id = ?"), anota = db.prepare("UPDATE inscripciones SET aviso_detalle = ? WHERE id = ?");
+const mensaje = async f => ({ para: f.correo, ...(await DISENO).correoRegistro({ nombre: f.nombre, correo: f.correo, linkedin: f.linkedin, x: f.x, nivel: f.nivel, rol: f.rol, alimentacion: f.alimentacion }, { responder: !!ENVIO.responder }) });
+async function avisa(f) {                                      // one try for one pending row; whatever happens is written on the row
+  if (yaEnviado.get(f.correo)) return cierra.run("repetido", ya(), "esa dirección ya tiene su correo", f.id);
+  if (f.aviso_intentos >= INTENTOS) return cierra.run("error", ya(), f.aviso_detalle || "sin respuesta", f.id);   // the process died during its last try
+  if (!toma.run(ya(), f.id, f.aviso_intentos).changes) return;   // counted before sending: a try that dies halfway still counts, and the same try is never taken twice
+  const r = await enviar(await mensaje(f), ENVIO), n = f.aviso_intentos + 1;
+  if (r.ok) cierra.run("enviado", ya(), r.id, f.id);
+  else if (!r.reintentar || n >= INTENTOS) cierra.run("error", ya(), r.error, f.id);
+  else anota.run(r.error, f.id);                               // still pending: barrer() tries again once ESPERAS[n - 1] has passed
+  console.log(`aviso ${f.id}: ${r.ok ? "enviado " + r.id : `intento ${n} de ${INTENTOS}, ${r.reintentar && n < INTENTOS ? "se reintenta" : "queda en error"}: ${r.error}`}`);   // the row's number, not the address
+}
+let barriendo = false;
+export async function barrer(ahora = Date.now()) {            // → how many rows it tried. `ahora` is a parameter so the tests can move the clock.
+  if (!ENVIO.activo || barriendo) return 0; barriendo = true; let n = 0;
+  try { for (const f of pendientes.all()) if (!f.aviso_intentos || !(ahora - Date.parse(f.aviso_fecha) < ESPERAS[Math.min(f.aviso_intentos, ESPERAS.length) - 1])) { await avisa(f).catch(e => console.error("aviso", f.id, e)); n++; } }   // one row that breaks does not stop the rest
+  finally { barriendo = false; }
+  return n;
+}
+async function anteriores(mandar) {                           // correo:anteriores [enviar]: the people from before the emails, one per address, only when someone asks
+  const filas = db.prepare("SELECT * FROM inscripciones WHERE aviso = 'anterior' ORDER BY id").all(), una = new Map();
+  for (const f of filas) if (!una.has(f.correo)) una.set(f.correo, f);   // the earliest sign-up of each address
+  const lista = [...una.values()].filter(f => enviable(f.correo) && !enCamino.get(f.correo));   // not the ones who signed up again later and have it
+  if (!mandar) return console.log(`${lista.length} ${lista.length === 1 ? "dirección recibiría" : "direcciones recibirían"} la confirmación (${filas.length} ${filas.length === 1 ? "inscripción anterior" : "inscripciones anteriores"}). No se envió nada.\nPara enviar: node server.mjs correo:anteriores enviar`);
+  if (!ENVIO.activo) { process.exitCode = 1; return console.log(`Correos apagados: falta ${ENVIO.faltan.join(", ")}. No se envió nada.`); }
+  let bien = 0, mal = 0, seguidas = 0;
+  for (const f of lista) {
+    if (bien + mal) await new Promise(r => setTimeout(r, PAUSA));
+    const r = await enviar(await mensaje(f), ENVIO);
+    if (r.ok) { cierra.run("enviado", ya(), r.id, f.id); bien++; seguidas = 0; continue; }
+    db.prepare("UPDATE inscripciones SET aviso_detalle = ?, aviso_intentos = aviso_intentos + 1 WHERE id = ?").run(r.error, f.id); mal++;   // stays `anterior`: running the command again tries it again
+    console.log(`Falló ${f.correo}: ${r.error}`);
+    if (++seguidas >= 3) { console.log("Tres fallas seguidas: se detiene aquí. Revisa la configuración con correo:probar."); break; }
+  }
+  // the other rows of an address that now has its email are repeats, and so are the old rows of someone who signed up again
+  db.prepare("UPDATE inscripciones SET aviso = 'repetido', aviso_fecha = ?, aviso_detalle = 'esa dirección ya tiene su correo' WHERE aviso = 'anterior' AND correo IN (SELECT correo FROM inscripciones WHERE aviso = 'enviado')").run(ya());
+  console.log(`Enviados ${bien} de ${lista.length}.${mal ? ` Fallaron ${mal}: siguen como anterior, corre el comando otra vez.` : ""}`);
+  if (bien < lista.length) process.exitCode = 1;
+}
 
 export const servidor = createServer(async (req, res) => {
   const ruta = new URL(req.url, "http://x").pathname;
@@ -125,8 +191,11 @@ export const servidor = createServer(async (req, res) => {
       if (b && b.web) return manda(200, { ok: true });           // the hidden field only bots fill: say yes, keep nothing
       const { datos, error } = validar(b); if (error) return manda(422, { error });
       if (frena(ipDe(req))) return manda(429, { error: "Demasiados intentos. Prueba en unos minutos." });
-      insertar.run(datos.nombre, datos.correo, datos.linkedin, datos.x, datos.nivel, datos.rol, datos.alimentacion);
-      return manda(201, { ok: true });
+      const aviso = !ENVIO.activo ? "anterior" : enCamino.get(datos.correo) ? "repetido" : "";   // decided with the insert, so two sign-ups at once cannot both be pending
+      const id = Number(insertar.run(datos.nombre, datos.correo, datos.linkedin, datos.x, datos.nivel, datos.rol, datos.alimentacion, aviso).lastInsertRowid);
+      manda(201, { ok: true });
+      if (aviso === "") avisa({ id, ...datos, aviso_intentos: 0 }).catch(e => console.error("aviso", id, e));   // after the answer and not awaited: a slow or broken mail service never costs a sign-up
+      return;
     }
     if (ruta === "/admin" || ruta.startsWith("/admin/") || ruta === "/admin.csv") {
       const html = (codigo, texto, extra = {}) => { res.writeHead(codigo, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "no-referrer", ...extra }); res.end(texto); };
@@ -142,7 +211,7 @@ export const servidor = createServer(async (req, res) => {
       if (ruta === "/admin/logout" && req.method === "POST") { const t = galleta(req); if (t) db.prepare("DELETE FROM sesiones WHERE token = ?").run(sha(t)); return va("/admin/login", { "set-cookie": pon("", 0) }); }
       const quien = admin(req); if (!quien) return va("/admin/login");
       const filas = todas.all();
-      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
+      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_fecha", "aviso_detalle", "aviso_intentos"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
       if (ruta !== "/admin") return va("/admin");
       return html(200, paginaLista(quien, filas));
     }
@@ -151,9 +220,17 @@ export const servidor = createServer(async (req, res) => {
 });
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [orden, correo, clave] = process.argv.slice(2);
-  if (!orden) servidor.listen(PORT, () => console.log(`inscripciones en :${PORT}, base ${DB_PATH}, ${db.prepare("SELECT count(*) n FROM admins").get().n} admins`));
+  if (!orden) servidor.listen(PORT, async () => {
+    console.log(`inscripciones en :${servidor.address().port}, base ${DB_PATH}, ${db.prepare("SELECT count(*) n FROM admins").get().n} admins`);
+    const d = await DISENO;                                     // said once at the start: whether emails go out, and if not, which variable is missing. Never the key.
+    console.log(ENVIO.activo ? `correos encendidos: diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}, de ${ENVIO.de}, dominio ${ENVIO.dominio}${ENVIO.responder ? `, respuestas a ${ENVIO.responder}` : ""}` : `correos apagados: falta ${ENVIO.faltan.join(", ")}. Las inscripciones se guardan igual.`);
+    const barre = () => barrer().catch(e => console.error("barrido", e));
+    if (ENVIO.activo) { barre(); setInterval(barre, 30e3); }    // at the start for what a restart left pending, then every 30 s for the retries
+  });
   else if (orden === "admin:create" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo || "")) console.log(`Admin listo: ${correo}\nContraseña: ${creaAdmin(correo, clave)}\nEntrar en https://poker.platan.us/admin`);
   else if (orden === "admin:list") for (const a of db.prepare("SELECT correo, creado FROM admins ORDER BY id").all()) console.log(a.correo, a.creado);
   else if (orden === "admin:delete" && correo) console.log(db.prepare("DELETE FROM admins WHERE correo = ?").run(correo).changes ? "Eliminado" : "No existía", correo);
-  else console.log("Uso: node server.mjs admin:create <correo> [contraseña] | admin:list | admin:delete <correo>");
+  else if (orden === "correo:probar" && enviable(correo) && !clave) { const r = await enviar(await mensaje({ ...MUESTRA, correo }), ENVIO), d = await DISENO; console.log(r.ok ? `Enviado a ${correo} con el diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
+  else if (orden === "correo:anteriores" && (!correo || correo === "enviar") && !clave) await anteriores(correo === "enviar");   // here `correo` is only the second word
+  else console.log("Uso: node server.mjs admin:create <correo> [contraseña] | admin:list | admin:delete <correo> | correo:probar <destino> | correo:anteriores [enviar]");
 }

@@ -52,22 +52,16 @@
   #ficha .firma .tinta { display: inline-block; rotate: -4deg; translate: 0 -2px; }
   #ficha .nota { position: absolute; margin: 0; font-size: 15px; line-height: 1.15; }
   #hframe > img { position: absolute; inset: 0; width: 100%; height: 100%; }
-  /* once signed: the filled sheet lifts off the clipboard and blows away; the one underneath says what happens next */
-  #debajo, #vuela, #vuela .papel { position: absolute; inset: 0; }
-  #debajo { visibility: hidden; background: linear-gradient(200deg, #ab9b79 18%, #8c7958 62%, #7b6a4c 96%); }
-  #debajo::before { content: ""; position: absolute; inset: 0; background: linear-gradient(176deg, rgba(0, 0, 0, .5) 19%, rgba(0, 0, 0, 0) 27%); }
-  #aviso { position: absolute; margin: 0; color: #14110c; font: 400 17px/1.4 "Ubuntu", "Helvetica Neue", Arial, sans-serif; }
-  #aviso b { display: block; margin-bottom: 14px; font-size: 27px; font-weight: 700; line-height: 1.15; }
-  #vuela { pointer-events: none; }
-  #vuela .papel { background-size: 100% 100%; }
-  #vuela > #ficha { pointer-events: auto; }
-  body.firmado #debajo { visibility: visible; }
-  body.firmado #vuela { filter: drop-shadow(0 26px 30px rgba(0, 0, 0, .55)); animation: vuela 2.2s cubic-bezier(.45, 0, .8, .6) forwards; }
-  body.firmado #vuela .papel { visibility: visible; }
-  #vuela .papel { visibility: hidden; }
-  @keyframes vuela { 0% { transform: none; } 14% { transform: translate(.4%, -.9%) rotate(-1.2deg) scale(1.02); } 30% { transform: translate(2.5%, -3%) rotate(3deg) scale(1.05); }
-    48% { transform: translate(9%, -9%) rotate(-2deg) scale(1.09); } 66% { transform: translate(26%, -22%) rotate(12deg) scale(1.13); opacity: 1; } 100% { transform: translate(85%, -70%) rotate(38deg) scale(1.2); opacity: 0; visibility: hidden; } }
-  @media (prefers-reduced-motion: reduce) { body.firmado #vuela { animation: none; opacity: 0; visibility: hidden; transition: opacity .3s; } }
+  /* once signed, the sheet does something: frames rendered in Blender play over the still (fin.js), then the still the ending rests on takes its place */
+  #hframe > img.fin { opacity: 0; transition: opacity .3s; }
+  #hframe > img.fin.on { opacity: 1; }
+  #ficha.hecho input::placeholder { opacity: 0; }
+  #hframe.golpe { animation: golpe .2s ease-out; }
+  @keyframes golpe { 0% { translate: 0 0; } 25% { translate: 0 .35%; } 60% { translate: 0 -.1%; } 100% { translate: 0 0; } }
+  @media (prefers-reduced-motion: reduce) { #hframe.golpe { animation: none; } }
+  .elige { position: fixed; top: clamp(18px, 3.5vw, 36px); right: clamp(18px, 3.5vw, 40px); display: flex; gap: 8px; }
+  .elige .plain { min-width: 0; height: 40px; padding: 0 16px; line-height: 40px; }
+  .elige .plain:disabled { opacity: .35; cursor: default; }
   .bar { position: fixed; left: 0; right: 0; bottom: clamp(20px, 5vh, 48px); display: flex; justify-content: center; gap: 12px; padding: 0 16px; pointer-events: none; }
   .bar > * { pointer-events: auto; }
   .bar [hidden] { display: none; }
@@ -94,22 +88,19 @@
   <div id="hojaL" class="layer">
     <div id="hframe">
       <img id="hojaimg" alt="Una hoja de inscripción impresa sobre la mesa de poker, entre fichas, cartas y un vaso de whisky." />
-      <div id="debajo"><p id="aviso" role="status"></p></div>
-      <div id="vuela">
-        <div class="papel"></div>
-        <form id="ficha" novalidate aria-label="Inscripción Poker Night 2026">
-          <input type="text" name="web" tabindex="-1" autocomplete="off" aria-hidden="true" style="left:-9999px;width:1px;height:1px" />
-          <p class="nota" id="nota" role="status"></p>
-        </form>
-      </div>
+      <form id="ficha" novalidate aria-label="Inscripción Poker Night 2026">
+        <input type="text" name="web" tabindex="-1" autocomplete="off" aria-hidden="true" style="left:-9999px;width:1px;height:1px" />
+        <p class="nota" id="nota" role="status"></p>
+      </form>
     </div>
   </div>
   <canvas id="grain"></canvas>
 </div>
 <img class="logo" src="../logo.svg" alt="Platanus" />
 <div class="sr">
-  <h1>Platanus Poker Night 2026 with AWS</h1>
+  <h1>Platanus Poker Night 2026</h1>
   <p aria-live="polite" id="dice"></p>
+  <p role="status" id="aviso"></p>
 </div>
 <audio id="song" src="../fadeout.m4a" loop preload="auto"></audio>
 <nav class="bar">
@@ -126,13 +117,14 @@
 </nav>
 <script type="module">
 import { run } from "../fx.js";
+import { cargar, pintar, reproducir } from "../fin.js";
 const far = document.getElementById("far"), near = document.getElementById("near"), frame = document.getElementById("frame");
 const go = document.getElementById("go"), back = document.getElementById("back"), form = document.getElementById("form"), dice = document.getElementById("dice");
 const hojaL = document.getElementById("hojaL"), hframe = document.getElementById("hframe"), ficha = document.getElementById("ficha"), nota = document.getElementById("nota");
 run({ videos: [far, near, hojaL], canvas: document.getElementById("grain"), lean: 0.5 });
 
 const TEXTO = {
-  info1: "18:30 a 00:00. Fecha por confirmar.",
+  info1: "Jueves 17 de diciembre, 18:30 a 00:00.",
   info2: "24 jugadores. 3 mesas y 1 mesa final.",
   info3: "Buy-in $25.000, más $25.000 extra.",
   info4: "Ven en Uber. Platanus HQ, sin estacionamiento.",
@@ -216,12 +208,10 @@ near.addEventListener("click", () => soltar());
 // laid on the page with an affine fit (the camera looks almost straight down; text under a perspective transform does not
 // paint in some browsers, seen in Zen)
 const VAR = ["1", "2", "3"].includes(new URLSearchParams(location.search).get("hoja")) ? new URLSearchParams(location.search).get("hoja") : "2";
-document.getElementById("hojaimg").src = `../hoja_v${VAR}.jpg`;
-const debajo = document.getElementById("debajo"), vuela = document.getElementById("vuela"), aviso = document.getElementById("aviso");
-vuela.querySelector(".papel").style.backgroundImage = `url(../hoja_v${VAR}.jpg)`;
+const hojaimg = document.getElementById("hojaimg"), aviso = document.getElementById("aviso");
+hojaimg.src = VAR === "2" ? "../hoja_v4.jpg" : `../hoja_v${VAR}.jpg`;   // v4: the clipboard of v2 with the two chips beside the board, so the page is free to go
 const HOJA = (await (await fetch(`../hoja${VAR}.json`)).json()).poly;   // top-left, top-right, bottom-right, bottom-left
 const FICHA = await (await fetch("../ficha.json")).json();
-{ const corte = `polygon(${HOJA.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(", ")})`; debajo.style.clipPath = corte; vuela.querySelector(".papel").style.clipPath = corte; }
 function fitHoja() {
   const W = hojaL.clientWidth, H = hojaL.clientHeight, xs = HOJA.map(p => p[0]), ys = HOJA.map(p => p[1]);
   const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
@@ -267,30 +257,66 @@ for (const grupo of ["nivel", "rol"]) {
 ficha.insertBefore(ficha.alimentacion, nota);
 const firma = Object.assign(document.createElement("button"), { type: "submit", className: "firma", innerHTML: '<span class="lapiz">firma aquí</span>' });
 firma.setAttribute("aria-label", "Firmar y anotarme"); caja(firma, FICHA.campos.firma); ficha.insertBefore(firma, nota);
-caja(nota, [38, 556, 260, 20]); caja(aviso, [40, 150, 330, 240]);
+caja(nota, [38, 556, 260, 20]);
 addEventListener("resize", () => { fit(); fitHoja(); }); fit(); fitHoja();
 const ENVIO = location.port === "8144" ? "http://localhost:8145/api/inscripciones" : "/api/inscripciones";   // the sign-up service (api/server.mjs)
 let anotado = false;
-function registrado() {                                        // the signature dries for a moment, then the sheet goes
-  setTimeout(() => {
-    aviso.innerHTML = "<b>Registrado.</b>Revisaremos las postulaciones on a rolling basis. Revisa tu correo.";
-    document.body.classList.add("firmado"); vuela.inert = true;
-  }, 900);
+// Once signed, the sheet does something. blender/finales.py renders it on this same table and fin.js plays it over the still,
+// keeping what was written on the paper while the paper moves: 1 folds in three and is taken · 2 folds into a paper plane and
+// flies · 3 is taken by its lifted corner · 4 gets stamped · 5 a card is dealt onto it. In 1 to 3 the sheet underneath says the rest.
+const Q = new URLSearchParams(location.search), LOCAL = location.port === "8144";
+const FIN = [1, 2, 3, 4, 5].includes(+Q.get("fin")) ? +Q.get("fin") : 4;
+const espera = ms => new Promise(ok => setTimeout(ok, ms)), cuadro = () => new Promise(ok => requestAnimationFrame(ok));
+const fines = {}, precarga = n => fines[n] ||= cargar(n, "../fin/").catch(() => null);
+const DICHO = "Registrado. Revisaremos las postulaciones on a rolling basis. Revisa tu correo.";
+function tintaDe() {                                           // what is written on the sheet, for fin.js to draw as the form shows it
+  const t = [];
+  for (const k of Object.keys(CAMPOS)) if (ficha.elements[k].value) t.push({ tipo: "texto", r: FICHA.campos[k], texto: ficha.elements[k].value });
+  for (const o of FICHA.ops) if ([...ficha.querySelectorAll(`input[name=${o.campo}]`)].some(i => i.value === o.valor && i.checked)) t.push({ tipo: "marca", r: o.r });
+  t.push({ tipo: "firma", r: FICHA.campos.firma, texto: firma.textContent });
+  return t;
 }
-if (location.port === "8144" && new URLSearchParams(location.search).has("registrado")) {   // local preview: signs and lets the sheet fly, over and over, only while the tab is on screen
-  const visible = () => new Promise(ok => document.visibilityState === "visible" ? ok() : document.addEventListener("visibilitychange", function f() { if (document.visibilityState === "visible") { document.removeEventListener("visibilitychange", f); ok(); } }));
-  const espera = ms => new Promise(ok => setTimeout(ok, ms));
-  (async () => {
-    await visible(); await espera(800);
-    [...document.querySelectorAll("button")].find(b => b.textContent.trim() === "Inscribirme")?.click(); await espera(2600);
-    for (;;) {
-      await visible();
-      ficha.nombre.value = "Tu nombre"; ficha.correo.value = "tu@correo.com"; anotado = true; firma.innerHTML = ""; firma.append(Object.assign(document.createElement("span"), { className: "tinta", textContent: "Tu nombre" })); registrado();
-      await espera(900 + 2200 + 3000);
-      document.body.classList.remove("firmado"); vuela.inert = false; aviso.textContent = ""; firma.innerHTML = '<span class="lapiz">firma aquí</span>'; await espera(1800);
-    }
-  })();
-}   // local preview of the ending, nothing is sent
+let escena = null;                                             // what the ending put on the table
+async function registrado(n = FIN) {
+  ficha.classList.add("hecho"); ficha.inert = true; document.activeElement?.blur?.();
+  const fin = await Promise.race([Promise.all([precarga(n), espera(900)]).then(r => r[0]), espera(4500).then(() => null)]);   // the signature dries for a moment; a slow connection does not hold the answer back
+  aviso.textContent = DICHO;
+  const foto = fin ? fin.final : Object.assign(new Image(), { src: `../fin/fin${n}.jpg` }); foto.className = "fin"; foto.alt = "";
+  const llego = await foto.decode().then(() => true, () => false);
+  if (!llego) { nota.textContent = "Registrado. Revisa tu correo."; return; }                      // not even the still arrived: the sheet says it in ink
+  if (!fin || matchMedia("(prefers-reduced-motion: reduce)").matches) {                             // no film (it did not arrive in time, or motion is not wanted): the still it rests on fades in
+    hframe.insertBefore(foto, ficha); escena = { foto }; await cuadro(); foto.classList.add("on");
+    if (!(fin ? fin.meta.queda : n >= 4)) ficha.style.visibility = "hidden";                       // (in 4 and 5 what was written stays on the page)
+    return;
+  }
+  const r = await reproducir(fin, { marco: hframe, tinta: pintar(tintaDe()), alEmpezar: () => { ficha.style.visibility = "hidden"; }, hasta: LOCAL && Q.has("cuadro") ? +Q.get("cuadro") : Infinity,
+    alCuadro: f => { if (f === fin.meta.golpe) { hframe.classList.remove("golpe"); void hframe.offsetWidth; hframe.classList.add("golpe"); } } });
+  escena = { foto, r }; if (LOCAL && Q.has("cuadro")) return;                                       // local: ?cuadro=N holds the film on that frame, to look at it
+  foto.classList.add("on"); hframe.insertBefore(foto, ficha);
+  if (fin.meta.queda) { ficha.style.visibility = ""; r.lienzo?.remove(); }   // what was written stays on the page: the form's own ink takes over from the film's
+  await r.fundir(LOCAL && Q.has("fundido") ? +Q.get("fundido") : 250);       // the last frame fades into the still (local: ?fundido=ms slows it down, to look at it)
+  if (escena?.r === r) r.quitar();
+}
+if (LOCAL && Q.has("registrado")) {                            // local preview: fills the sheet and plays the ending you choose, as many times as you like. Nothing is sent
+  const barra = Object.assign(document.createElement("nav"), { className: "elige" }); barra.setAttribute("aria-label", "Finales de la hoja");
+  const deNuevo = () => {
+    escena?.r?.quitar(); escena?.foto?.remove(); escena?.foto?.classList.remove("on"); escena = null;
+    hframe.classList.remove("golpe"); ficha.style.visibility = ""; ficha.classList.remove("hecho"); ficha.inert = false; aviso.textContent = ""; nota.textContent = "";
+  };
+  for (const [n, nombre] of [[1, "Doblada"], [2, "Avión"], [3, "Esquina"], [4, "Timbre"], [5, "Carta"]]) {
+    const b = Object.assign(document.createElement("button"), { className: "plain", textContent: `${n} ${nombre}`, disabled: true });
+    precarga(n).then(f => { b.disabled = !f; });
+    b.addEventListener("click", async e => {
+      e.stopPropagation(); deNuevo(); if (vista !== 2) { set(2); await espera(2300); }
+      ficha.nombre.value = "Tu nombre"; ficha.correo.value = "tu@correo.com"; ficha.linkedin.value = "tunombre"; ficha.alimentacion.value = "Vegana";
+      for (const i of ficha.querySelectorAll("input[name=nivel], input[name=rol]")) i.checked = ["medium", "founder", "hacker"].includes(i.value);
+      firma.innerHTML = ""; firma.append(Object.assign(document.createElement("span"), { className: "tinta", textContent: "Tu nombre" }));
+      await espera(500); registrado(n);
+    });
+    barra.append(b);
+  }
+  document.body.append(barra);
+}
 ficha.addEventListener("submit", async e => {
   e.preventDefault(); if (anotado) return;
   const d = new FormData(ficha), datos = { nombre: d.get("nombre").trim(), correo: d.get("correo").trim(), linkedin: d.get("linkedin").trim(), x: d.get("x").trim(), nivel: d.get("nivel") || "", rol: d.getAll("rol"), alimentacion: d.get("alimentacion").trim(), web: d.get("web") };
@@ -321,7 +347,7 @@ function set(v) {
   document.body.classList.toggle("close", v === 1); document.body.classList.toggle("form", v === 2);
   go.hidden = v !== 0; back.hidden = v === 0; form.hidden = v !== 1;
   far.setAttribute("aria-hidden", String(v !== 0)); hojaL.inert = v !== 2; frame.inert = v !== 1;
-  if (v === 2) hojaL.scrollTop = +hojaL.dataset.arriba || 0;
+  if (v === 2) { hojaL.scrollTop = +hojaL.dataset.arriba || 0; precarga(FIN); }
   (v === 0 ? go : v === 1 ? form : ficha.nombre).focus({ preventScroll: true });
   history.replaceState(null, "", v === 2 ? "#inscripcion" : v === 1 ? "#mesa" : location.pathname);
   fit(); fitHoja();
