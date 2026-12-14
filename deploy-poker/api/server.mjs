@@ -12,6 +12,9 @@
 //   node server.mjs correo:probar <destino>      sends it with made-up data to one address, to see it in a real inbox
 //   node server.mjs correo:anteriores            counts the people who signed up while no email was going out (rows marked `anterior`); sends nothing
 //   node server.mjs correo:anteriores enviar     sends it to them, one per address. Nothing else ever writes to them: not the start, not the retries.
+//   node server.mjs aprobado:probar <destino>    sends the approval email with made-up data to one address
+// Admission, from /admin, in three steps: inscrito → aprobado → correo de aprobado enviado. Approving sends nothing; the approval email
+// (aprobado.mjs) goes out only when an organiser presses its button, for one person or for every approved person who does not have it.
 // Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
 //      MAILGUN_SMTP_USER, MAILGUN_SMTP_PASS, MAIL_FROM (the way hack and forum send; without any of the three no email is sent and the rest
 //      works the same), MAILGUN_SMTP_HOST, MAILGUN_SMTP_PORT, MAILGUN_SMTP_SECURE, or the HTTP API's MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_BASE_URL
@@ -23,6 +26,7 @@ import { dirname } from "node:path";
 import { timingSafeEqual, scryptSync, randomBytes, createHash } from "node:crypto";
 import { cargaDiseno, MUESTRA } from "./correo.mjs";
 import { configuracion, enviar, enviable } from "./envio.mjs";
+import { correoAprobado } from "./aprobado.mjs";
 
 const PORT = +(process.env.PORT || 8145), DB_PATH = process.env.DB_PATH || "./data/inscripciones.db";
 const CORS = process.env.CORS_ORIGIN || "", SEGURA = process.env.INSECURE_COOKIE ? "" : " Secure;";
@@ -37,7 +41,9 @@ CREATE TABLE IF NOT EXISTS inscripciones (
   creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   nombre TEXT NOT NULL, correo TEXT NOT NULL DEFAULT '', linkedin TEXT NOT NULL DEFAULT '', x TEXT NOT NULL DEFAULT '',
   nivel TEXT NOT NULL, rol TEXT NOT NULL DEFAULT '', alimentacion TEXT NOT NULL DEFAULT '',
-  aviso TEXT NOT NULL DEFAULT 'anterior', aviso_fecha TEXT NOT NULL DEFAULT '', aviso_detalle TEXT NOT NULL DEFAULT '', aviso_intentos INTEGER NOT NULL DEFAULT 0
+  aviso TEXT NOT NULL DEFAULT 'anterior', aviso_fecha TEXT NOT NULL DEFAULT '', aviso_detalle TEXT NOT NULL DEFAULT '', aviso_intentos INTEGER NOT NULL DEFAULT 0,
+  estado TEXT NOT NULL DEFAULT '', estado_fecha TEXT NOT NULL DEFAULT '', estado_por TEXT NOT NULL DEFAULT '',
+  admision TEXT NOT NULL DEFAULT '', admision_fecha TEXT NOT NULL DEFAULT '', admision_detalle TEXT NOT NULL DEFAULT '', admision_intentos INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY AUTOINCREMENT, correo TEXT NOT NULL UNIQUE COLLATE NOCASE, clave TEXT NOT NULL, creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
 CREATE TABLE IF NOT EXISTS sesiones (token TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE, vence INTEGER NOT NULL);
@@ -46,7 +52,9 @@ PRAGMA foreign_keys = ON;`);
 // Its default is 'anterior' on purpose: adding the column marks every row that was already there, in the same step, as someone who signed up before the emails,
 // and those are never sent on their own (only `correo:anteriores enviar` does it). A row is pending only when the sign-up below says so.
 const columnas = db.prepare("PRAGMA table_info(inscripciones)").all().map(c => c.name);
-for (const [c, tipo] of [["correo", "TEXT NOT NULL DEFAULT ''"], ["aviso", "TEXT NOT NULL DEFAULT 'anterior'"], ["aviso_fecha", "TEXT NOT NULL DEFAULT ''"], ["aviso_detalle", "TEXT NOT NULL DEFAULT ''"], ["aviso_intentos", "INTEGER NOT NULL DEFAULT 0"]])
+for (const [c, tipo] of [["correo", "TEXT NOT NULL DEFAULT ''"], ["aviso", "TEXT NOT NULL DEFAULT 'anterior'"], ["aviso_fecha", "TEXT NOT NULL DEFAULT ''"], ["aviso_detalle", "TEXT NOT NULL DEFAULT ''"], ["aviso_intentos", "INTEGER NOT NULL DEFAULT 0"],
+  ["estado", "TEXT NOT NULL DEFAULT ''"], ["estado_fecha", "TEXT NOT NULL DEFAULT ''"], ["estado_por", "TEXT NOT NULL DEFAULT ''"],   // admission: '' inscrito · aprobado, and who and when
+  ["admision", "TEXT NOT NULL DEFAULT ''"], ["admision_fecha", "TEXT NOT NULL DEFAULT ''"], ["admision_detalle", "TEXT NOT NULL DEFAULT ''"], ["admision_intentos", "INTEGER NOT NULL DEFAULT 0"]])   // the approval email: '' not asked · pendiente · enviado · error
   if (!columnas.includes(c)) db.exec(`ALTER TABLE inscripciones ADD COLUMN ${c} ${tipo}`);
 const insertar = db.prepare("INSERT INTO inscripciones (nombre, correo, linkedin, x, nivel, rol, alimentacion, aviso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
 const todas = db.prepare("SELECT * FROM inscripciones ORDER BY id");
@@ -115,20 +123,96 @@ const hoja = (titulo, cuerpoHtml) => `<!doctype html><html lang="es"><meta chars
 .entrar p{margin:0;color:#b9b9b9}label{display:grid;gap:6px;font-weight:700;font-size:13px}input{height:48px;padding:0 14px;border:0;font-weight:400;border-radius:10px;background:#1c1c1c;color:#fff;font:inherit;font-size:16px}input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid #FFEC40;outline-offset:2px}
 button{height:48px;padding:0 20px;border:0;border-radius:10px;background:#FFEC40;color:#0a0a0a;font:inherit;font-weight:700;cursor:pointer}button:hover{background:#fff27a}.error{color:#ff8a7a !important;font-weight:700}
 .panel{padding:28px clamp(16px,4vw,56px) 56px}.arriba{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-bottom:28px}.arriba form{display:flex;align-items:center;gap:14px}.arriba span{color:#b9b9b9}.suave{height:36px;padding:0 14px;background:#1c1c1c;color:#fff}.suave:hover{background:#2a2a2a}
-.cuenta{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;margin:0 0 22px}.cuenta p{margin:0;color:#b9b9b9}.tabla{overflow-x:auto}table{border-collapse:collapse;min-width:100%}th,td{text-align:left;padding:9px 22px 9px 0;vertical-align:top;white-space:nowrap}th{color:#FFEC40;font-weight:700;font-size:13px}td.n{font-weight:700}td.f{color:#b9b9b9}.vacio{color:#b9b9b9}</style>${cuerpoHtml}</html>`;
+.cuenta{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;margin:0 0 22px}.cuenta p{margin:0;color:#b9b9b9}.tabla{overflow-x:auto}table{border-collapse:collapse;min-width:100%}th,td{text-align:left;padding:9px 22px 9px 0;vertical-align:top;white-space:nowrap}th{color:#FFEC40;font-weight:700;font-size:13px}td.n{font-weight:700}td.f{color:#b9b9b9}.vacio{color:#b9b9b9}
+.pasos{color:#6f6f6f;font-size:13px;margin-bottom:6px}.pasos b{color:#fff}.pasos b.ahora{color:#FFEC40}.pasos b.mal{color:#ff8a7a}.pasos i{font-style:normal;padding:0 6px;color:#4a4a4a}
+.acciones{display:flex;gap:8px}.acciones form{margin:0}.chico{height:32px;padding:0 12px;border-radius:8px;font-size:13px}.detalle{color:#ff8a7a;font-size:13px;white-space:normal;max-width:280px;margin-top:4px}
+.aviso{margin:0 0 22px;padding:12px 16px;border-radius:10px;background:#1c1c1c;color:#fff}.aviso.mal{color:#ff8a7a}.lote{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:-6px 0 24px}.lote form{margin:0}
+.confirma{max-width:640px}.confirma .marca{margin-bottom:22px}.confirma ul{margin:18px 0 26px;padding-left:20px;color:#d8d8d8}.confirma .acciones{gap:12px}</style>${cuerpoHtml}</html>`;
 const paginaEntrar = (error = "", correo = "") => hoja("Entrar · Poker Night", `<main class="entrar"><form method="post" action="/admin/login">
 <div class="marca">${MARCA}</div><h1>Inscripciones Poker Night</h1><p${error ? ' class="error" role="alert"' : ""}>${error ? esc(error) : "Entra con tu correo de admin."}</p>
 <label>Correo<input name="correo" type="email" autocomplete="username" required autofocus value="${esc(correo)}"></label>
 <label>Contraseña<input name="clave" type="password" autocomplete="current-password" required></label>
 <button type="submit">Entrar</button></form></main>`);
-const COLS = [["creado", "Fecha"], ["nombre", "Nombre"], ["correo", "Correo"], ["linkedin", "LinkedIn"], ["x", "X"], ["nivel", "Nivel"], ["rol", "Soy"], ["alimentacion", "Alimentación"], ["aviso", "Confirmación"]];
+const COLS = [["estado", "Admisión"], ["creado", "Fecha"], ["nombre", "Nombre"], ["correo", "Correo"], ["linkedin", "LinkedIn"], ["x", "X"], ["nivel", "Nivel"], ["rol", "Soy"], ["alimentacion", "Alimentación"], ["aviso", "Confirmación"]];
 const AVISOS = { "": "Pendiente", enviado: "Enviado", error: "Error", repetido: "Ya enviado (repetido)", anterior: "No enviado (anterior)" };   // what the organisers read in the last column
 const fecha = new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" });
-const enlace = (c, v, f) => { if (c === "aviso") return esc(AVISOS[v] ?? v) + (v === "error" && f.aviso_detalle ? ": " + esc(f.aviso_detalle) : ""); if (!v) return ""; const t = esc(v); if (c === "correo") return `<a href="mailto:${t}">${t}</a>`; if (c === "x") return `<a href="https://x.com/${encodeURIComponent(v)}" rel="noreferrer">@${t}</a>`; if (c === "linkedin") { const u = /^https?:\/\//i.test(v) ? v : "https://" + v.replace(/^\/+/, ""); return /^https?:\/\/([\w-]+\.)*linkedin\.com(\/|$)/i.test(u) ? `<a href="${esc(u)}" rel="noreferrer">${t}</a>` : t; } if (c === "creado") { const d = new Date(v); return isNaN(d) ? t : esc(fecha.format(d)); } return t; };
-const paginaLista = (quien, filas) => hoja("Inscripciones · Poker Night", `<main class="panel"><header class="arriba"><div class="marca" style="margin:0">${MARCA}</div>
+const enlace = (c, v, f) => { if (c === "estado") return admisionCelda(f); if (c === "aviso") return esc(AVISOS[v] ?? v) + (v === "error" && f.aviso_detalle ? ": " + esc(f.aviso_detalle) : ""); if (!v) return ""; const t = esc(v); if (c === "correo") return `<a href="mailto:${t}">${t}</a>`; if (c === "x") return `<a href="https://x.com/${encodeURIComponent(v)}" rel="noreferrer">@${t}</a>`; if (c === "linkedin") { const u = /^https?:\/\//i.test(v) ? v : "https://" + v.replace(/^\/+/, ""); return /^https?:\/\/([\w-]+\.)*linkedin\.com(\/|$)/i.test(u) ? `<a href="${esc(u)}" rel="noreferrer">${t}</a>` : t; } if (c === "creado") { const d = new Date(v); return isNaN(d) ? t : esc(fecha.format(d)); } return t; };
+const paginaLista = (quien, filas, aviso = null) => { const aprobados = filas.filter(f => f.estado === "aprobado"), faltan = sinCorreoAprobado(filas);
+  return hoja("Inscripciones · Poker Night", `<main class="panel"><header class="arriba"><div class="marca" style="margin:0">${MARCA}</div>
 <form method="post" action="/admin/logout"><span>${esc(quien.correo)}</span><button type="submit" class="suave">Salir</button></form></header>
-<div class="cuenta"><h1>Inscripciones Poker Night 2026</h1><p>${filas.length} ${filas.length === 1 ? "persona" : "personas"}</p>${filas.length ? '<a href="/admin.csv">Descargar CSV</a>' : ""}</div>
-${filas.length ? `<div class="tabla"><table><thead><tr>${COLS.map(([, t]) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${filas.map(f => `<tr>${COLS.map(([c]) => `<td${c === "nombre" ? ' class="n"' : c === "creado" ? ' class="f"' : ""}>${enlace(c, f[c], f)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : '<p class="vacio">Todavía no hay inscripciones.</p>'}</main>`);
+<div class="cuenta"><h1>Inscripciones Poker Night 2026</h1><p>${filas.length} ${filas.length === 1 ? "persona" : "personas"} · ${aprobados.length} ${aprobados.length === 1 ? "aprobada" : "aprobadas"} de ${PUESTOS} puestos · ${aprobados.filter(f => f.admision === "enviado").length} con correo de aprobado</p>${filas.length ? '<a href="/admin.csv">Descargar CSV</a>' : ""}</div>
+${aviso ? `<p class="aviso${aviso.mal ? " mal" : ""}" role="status">${esc(aviso.texto)}</p>` : ""}
+<div class="lote">${faltan.length ? `<a href="/admin/enviar-aprobados">Enviar el correo de aprobado a ${faltan.length === 1 ? "la persona aprobada que no lo tiene" : `las ${faltan.length} personas aprobadas que no lo tienen`}</a>` : ""}<a href="/admin/correo-aprobado" target="_blank" rel="noopener">Ver el correo de aprobado</a></div>
+${filas.length ? `<div class="tabla"><table><thead><tr>${COLS.map(([, t]) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${filas.map(f => `<tr>${COLS.map(([c]) => `<td${c === "nombre" ? ' class="n"' : c === "creado" ? ' class="f"' : ""}>${enlace(c, f[c], f)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : '<p class="vacio">Todavía no hay inscripciones.</p>'}</main>`); };
+
+// ---- admission. One cell per person shows the three steps, the reached ones in white and the current one in yellow, and the button for the next.
+const PUESTOS = 24;
+const sinCorreoAprobado = filas => filas.filter(f => f.estado === "aprobado" && f.admision === "" && enviable(f.correo) && !filas.some(o => o.id !== f.id && o.correo === f.correo && ["pendiente", "enviado"].includes(o.admision)));
+const boton = (accion, id, texto, nombre, clase = "") => `<form method="post" action="/admin/${accion}"><input type="hidden" name="id" value="${id}"><button type="submit" class="chico${clase ? " " + clase : ""}" aria-label="${esc(texto)}: ${esc(nombre)}">${esc(texto)}</button></form>`;
+function admisionCelda(f) {
+  const paso = f.estado !== "aprobado" ? 1 : f.admision === "" ? 2 : 3;      // on its way or failed, the email is the current step too
+  const nombres = ["Inscrito", "Aprobado", f.admision === "pendiente" ? "Enviando correo" : f.admision === "error" ? "Correo con error" : "Correo enviado"];
+  const pasos = `<div class="pasos">${nombres.map((t, i) => i < paso ? `<b${i === paso - 1 ? ` class="ahora${f.admision === "error" && i === 2 ? " mal" : ""}"` : ""}>${t}</b>` : t).join("<i>→</i>")}</div>`;
+  const a = f.estado !== "aprobado" ? [boton("aprobar", f.id, "Aprobar", f.nombre)]
+    : f.admision === "" ? [boton("enviar-aprobado", f.id, "Enviar correo de aprobado", f.nombre), boton("desaprobar", f.id, "Quitar aprobación", f.nombre, "suave")]
+    : f.admision === "error" ? [boton("enviar-aprobado", f.id, "Reintentar el correo", f.nombre), boton("desaprobar", f.id, "Quitar aprobación", f.nombre, "suave")] : [];
+  const cuando = f.admision === "enviado" && f.admision_fecha ? `<div class="pasos">${esc(fecha.format(new Date(f.admision_fecha)))}</div>` : "";
+  return pasos + (a.length ? `<div class="acciones">${a.join("")}</div>` : "") + cuando + (f.admision === "error" && f.admision_detalle ? `<div class="detalle">${esc(f.admision_detalle)}</div>` : "");
+}
+const paginaConfirma = faltan => hoja("Enviar correos de aprobado · Poker Night", `<main class="panel confirma"><div class="marca">${MARCA}</div>
+<h1>Enviar el correo de aprobado</h1>${faltan.length ? `<p>Le llega a ${faltan.length === 1 ? "esta persona" : `estas ${faltan.length} personas`}, una vez a cada una${ENVIO.copia ? `, con copia oculta a ${esc(ENVIO.copia)}` : ""}:</p>
+<ul>${faltan.map(f => `<li>${esc(f.nombre)} · ${esc(f.correo)}</li>`).join("")}</ul>
+<div class="acciones"><form method="post" action="/admin/enviar-aprobados">${faltan.map(f => `<input type="hidden" name="id" value="${f.id}">`).join("")}<button type="submit">Enviar a ${faltan.length} ${faltan.length === 1 ? "persona" : "personas"}</button></form><a href="/admin" style="align-self:center">Volver sin enviar</a></div>`
+  : `<p>No hay personas aprobadas sin su correo.</p><p><a href="/admin">Volver</a></p>`}</main>`);
+const ahoraEs = ruta => `/admin?${new URLSearchParams(ruta)}`;
+const porId = db.prepare("SELECT * FROM inscripciones WHERE id = ?");
+const aprueba = db.prepare("UPDATE inscripciones SET estado = 'aprobado', estado_fecha = ?, estado_por = ? WHERE id = ? AND estado = ''");
+const desaprueba = db.prepare("UPDATE inscripciones SET estado = '', estado_fecha = ?, estado_por = ?, admision = '', admision_fecha = '', admision_detalle = '', admision_intentos = 0 WHERE id = ? AND estado = 'aprobado' AND admision IN ('', 'error')");
+const encola = db.prepare("UPDATE inscripciones SET admision = 'pendiente', admision_fecha = ?, admision_detalle = '', admision_intentos = 0 WHERE id = ? AND estado = 'aprobado' AND admision IN ('', 'error')");
+const otraAdmitida = db.prepare("SELECT 1 FROM inscripciones WHERE correo = ? AND id <> ? AND admision IN ('pendiente', 'enviado') LIMIT 1");
+function pideAdmision(id) {                                    // → 'encolado' | 'repetido' | 'apagado' | 'nada'. Queues one approval email (one per address); the send starts at once
+  const f = porId.get(id); if (!f || f.estado !== "aprobado" || !["", "error"].includes(f.admision)) return "nada";
+  if (!ENVIO.activo) return "apagado";
+  if (otraAdmitida.get(f.correo, f.id)) return "repetido";
+  if (!encola.run(ya(), f.id).changes) return "nada";
+  admite({ ...f, admision: "pendiente", admision_intentos: 0 }).catch(e => console.error("admisión", f.id, e));
+  return "encolado";
+}
+const ACCIONES = {                                             // POST /admin/<acción> with id=… → where to go next, with a message the list page writes
+  "/admin/aprobar": (f, quien) => ahoraEs({ m: aprueba.run(ya(), quien.correo, +f.get("id")).changes ? "aprobado" : "nada", id: +f.get("id") }),
+  "/admin/desaprobar": (f, quien) => ahoraEs({ m: desaprueba.run(ya(), quien.correo, +f.get("id")).changes ? "desaprobado" : "nada", id: +f.get("id") }),
+  "/admin/enviar-aprobado": f => ahoraEs({ m: pideAdmision(+f.get("id")), id: +f.get("id") }),
+  "/admin/enviar-aprobados": f => { const r = f.getAll("id").map(Number).map(pideAdmision); return ahoraEs({ m: r.includes("apagado") ? "apagado" : "todos", n: r.filter(x => x === "encolado").length }); },
+};
+function avisoDe(q) {                                         // the message after an action: fixed words, and the person's name read from the database
+  const m = q.get("m"), f = q.get("id") ? porId.get(+q.get("id")) : null, n = +q.get("n") || 0, quien = f ? f.nombre : "esa persona";
+  return { aprobado: { texto: `Aprobaste a ${quien}. El correo de aprobado no sale hasta que lo envíes.` }, desaprobado: { texto: `${quien} vuelve a inscrito.` },
+    encolado: { texto: `Enviando el correo de aprobado a ${quien}.` }, todos: { texto: n ? `Enviando el correo de aprobado a ${n} ${n === 1 ? "persona" : "personas"}.` : "No había a quién enviarle.", mal: !n },
+    repetido: { texto: `${f ? f.correo : "Esa dirección"} ya tiene su correo de aprobado en otra inscripción: no se envió otro.`, mal: true },
+    apagado: { texto: "Los correos están apagados en el servidor: no se envió nada.", mal: true }, nada: { texto: "No había nada que hacer: esa fila ya estaba en otro paso.", mal: true } }[m] || null;
+}
+// The approval email goes out like the confirmation: tried at once, then by the sweep after 1, 5 and 20 minutes when Mailgun says "later".
+const pendientesAdm = db.prepare("SELECT * FROM inscripciones WHERE admision = 'pendiente' ORDER BY id");
+const tomaAdm = db.prepare("UPDATE inscripciones SET admision_intentos = admision_intentos + 1, admision_fecha = ? WHERE id = ? AND admision = 'pendiente' AND estado = 'aprobado' AND admision_intentos = ?");
+const cierraAdm = db.prepare("UPDATE inscripciones SET admision = ?, admision_fecha = ?, admision_detalle = ? WHERE id = ?"), anotaAdm = db.prepare("UPDATE inscripciones SET admision_detalle = ? WHERE id = ?");
+const mensajeAprobado = (f, opciones = {}) => ({ para: f.correo, ...correoAprobado({ nombre: f.nombre }, { responder: !!ENVIO.responder, ...opciones }) });
+async function admite(f) {
+  if (f.admision_intentos >= INTENTOS) return cierraAdm.run("error", ya(), f.admision_detalle || "sin respuesta", f.id);
+  if (!tomaAdm.run(ya(), f.id, f.admision_intentos).changes) return;
+  let m; try { m = mensajeAprobado(f); } catch (e) { return cierraAdm.run("error", ya(), "el correo no se pudo armar: " + String(e?.message || e).slice(0, 150), f.id); }
+  const r = await enviar(m, ENVIO), n = f.admision_intentos + 1;
+  if (r.ok) cierraAdm.run("enviado", ya(), r.id, f.id);
+  else if (!r.reintentar || n >= INTENTOS) cierraAdm.run("error", ya(), r.error, f.id);
+  else anotaAdm.run(r.error, f.id);
+  console.log(`admisión ${f.id}: ${r.ok ? "enviado " + r.id : `intento ${n} de ${INTENTOS}, ${r.reintentar && n < INTENTOS ? "se reintenta" : "queda en error"}: ${r.error}`}`);
+}
+let barriendoAdm = false;
+export async function barrerAdmision(ahora = Date.now()) {     // → how many rows it tried, one after the other
+  if (!ENVIO.activo || barriendoAdm) return 0; barriendoAdm = true; let n = 0;
+  try { for (const f of pendientesAdm.all()) if (!f.admision_intentos || !(ahora - Date.parse(f.admision_fecha) < ESPERAS[Math.min(f.admision_intentos, ESPERAS.length) - 1])) { await admite(f).catch(e => console.error("admisión", f.id, e)); n++; } }
+  finally { barriendoAdm = false; }
+  return n;
+}
 
 // ---- the confirmation email. Only a sign-up that arrives while sending is on makes a pending row (aviso = ''), and only pending rows are sent on their own:
 // once right after the answer, and again by barrer() when Mailgun failed or a restart left them halfway. One email per address: a second sign-up with an
@@ -199,7 +283,7 @@ export const servidor = createServer(async (req, res) => {
       return;
     }
     if (ruta === "/admin" || ruta.startsWith("/admin/") || ruta === "/admin.csv") {
-      const html = (codigo, texto, extra = {}) => { res.writeHead(codigo, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "no-referrer", ...extra }); res.end(texto); };
+      const html = (codigo, texto, extra = {}) => { res.writeHead(codigo, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "same-origin", ...extra }); res.end(texto); };   // same-origin: the admin's own forms carry their Origin, nothing leaves for other sites
       const va = (a, extra = {}) => { res.writeHead(303, { location: a, "cache-control": "no-store", ...extra }); res.end(); };
       if (ruta === "/admin/login" && req.method === "GET") return admin(req) ? va("/admin") : html(200, paginaEntrar());
       if (ruta === "/admin/login" && req.method === "POST") {
@@ -211,10 +295,21 @@ export const servidor = createServer(async (req, res) => {
       }
       if (ruta === "/admin/logout" && req.method === "POST") { const t = galleta(req); if (t) db.prepare("DELETE FROM sesiones WHERE token = ?").run(sha(t)); return va("/admin/login", { "set-cookie": pon("", 0) }); }
       const quien = admin(req); if (!quien) return va("/admin/login");
+      if (req.method === "POST" && ACCIONES[ruta]) {            // a button of the admin: only from a page of this same site (the cookie is SameSite=Lax too)
+        const de = req.headers.origin || req.headers.referer; let propio = true; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
+        if (!propio) return html(403, "Prohibido.");
+        let f; try { f = new URLSearchParams(await cuerpo(req)); } catch { return va("/admin"); }
+        return va(ACCIONES[ruta](f, quien));
+      }
       const filas = todas.all();
-      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_fecha", "aviso_detalle", "aviso_intentos"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
+      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_fecha", "aviso_detalle", "aviso_intentos", "estado", "estado_fecha", "estado_por", "admision", "admision_fecha", "admision_detalle", "admision_intentos"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
+      if (ruta === "/admin/enviar-aprobados") return html(200, paginaConfirma(sinCorreoAprobado(filas)));
+      if (ruta === "/admin/correo-aprobado") {                  // the approval email as it would go out: for one person with ?id=…, else with made-up data
+        const f = porId.get(+new URL(req.url, "http://x").searchParams.get("id")) || MUESTRA;
+        return html(200, correoAprobado({ nombre: f.nombre }, { sitio: "", responder: !!ENVIO.responder }).html);
+      }
       if (ruta !== "/admin") return va("/admin");
-      return html(200, paginaLista(quien, filas));
+      return html(200, paginaLista(quien, filas, avisoDe(new URL(req.url, "http://x").searchParams)));
     }
     manda(404, { error: "No existe." });
   } catch (e) { console.error(e); if (!res.headersSent) manda(500, { error: "Error del servidor." }); else res.end(); }
@@ -225,13 +320,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`inscripciones en :${servidor.address().port}, base ${DB_PATH}, ${db.prepare("SELECT count(*) n FROM admins").get().n} admins`);
     const d = await DISENO;                                     // said once at the start: whether emails go out, and if not, which variable is missing. Never the key.
     console.log(ENVIO.activo ? `correos encendidos: diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}, de ${ENVIO.de}, dominio ${ENVIO.dominio}${ENVIO.transporte === "smtp" ? ` por SMTP (${ENVIO.host}:${ENVIO.puerto})` : ""}${ENVIO.responder ? `, respuestas a ${ENVIO.responder}` : ""}${ENVIO.copia ? `, copia oculta a ${ENVIO.copia}` : ""}` : `correos apagados: falta ${ENVIO.faltan.join(", ")}. Las inscripciones se guardan igual.`);
-    const barre = () => barrer().catch(e => console.error("barrido", e));
+    const barre = () => barrer().then(() => barrerAdmision()).catch(e => console.error("barrido", e));
     if (ENVIO.activo) { barre(); setInterval(barre, 30e3); }    // at the start for what a restart left pending, then every 30 s for the retries
   });
   else if (orden === "admin:create" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo || "")) console.log(`Admin listo: ${correo}\nContraseña: ${creaAdmin(correo, clave)}\nEntrar en https://poker.platan.us/admin`);
   else if (orden === "admin:list") for (const a of db.prepare("SELECT correo, creado FROM admins ORDER BY id").all()) console.log(a.correo, a.creado);
   else if (orden === "admin:delete" && correo) console.log(db.prepare("DELETE FROM admins WHERE correo = ?").run(correo).changes ? "Eliminado" : "No existía", correo);
   else if (orden === "correo:probar" && enviable(correo) && !clave) { const r = await enviar(await mensaje({ ...MUESTRA, correo }), ENVIO, { copia: false }), d = await DISENO; console.log(r.ok ? `Enviado a ${correo} con el diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
+  else if (orden === "aprobado:probar" && enviable(correo) && !clave) { const r = await enviar(mensajeAprobado({ ...MUESTRA, correo }), ENVIO, { copia: false }); console.log(r.ok ? `Enviado a ${correo}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
   else if (orden === "correo:anteriores" && (!correo || correo === "enviar") && !clave) await anteriores(correo === "enviar");   // here `correo` is only the second word
-  else console.log("Uso: node server.mjs admin:create <correo> [contraseña] | admin:list | admin:delete <correo> | correo:probar <destino> | correo:anteriores [enviar]");
+  else console.log("Uso: node server.mjs admin:create <correo> [contraseña] | admin:list | admin:delete <correo> | correo:probar <destino> | correo:anteriores [enviar] | aprobado:probar <destino>");
 }

@@ -31,7 +31,7 @@ await new Promise(r => mailgun.listen(0, "127.0.0.1", r));
 // every mail variable is set here, so a real key in the shell that runs the tests is never used
 const CORREO_ENV = { CORREO_DISENO: "texto", MAILGUN_API_KEY: "llave-de-prueba", MAILGUN_DOMAIN: "mg.prueba.test", MAILGUN_BASE_URL: `http://127.0.0.1:${mailgun.address().port}`, MAIL_FROM: "Platanus Poker Night <poker@prueba.test>", MAIL_REPLY_TO: "hola@prueba.test" };
 Object.assign(process.env, { DB_PATH: ":memory:" }, CORREO_ENV);
-const { servidor, validar, creaAdmin, barrer } = await import("./server.mjs");
+const { servidor, validar, creaAdmin, barrer, barrerAdmision } = await import("./server.mjs");
 const { correoTexto, cargaDiseno, seguro, MUESTRA } = await import("./correo.mjs");
 const { configuracion, enviar, enviable } = await import("./envio.mjs");
 let base;
@@ -72,7 +72,7 @@ test("validar limpia y rechaza", () => {
 test("guarda una inscripción y aparece en el admin y el csv", async () => {
   assert.equal((await post(buena)).status, 201);
   const html = await (await fetch(base + "/admin", { headers: auth })).text();
-  assert.match(html, /Ana Pérez/); assert.match(html, /<p>1 persona</);
+  assert.match(html, /Ana Pérez/); assert.match(html, /<p>1 persona · 0 aprobadas de 24 puestos · 0 con correo de aprobado</);
   const c = await (await fetch(base + "/admin.csv", { headers: auth })).text();
   assert.match(c, /Ana Pérez,ana@ejemplo\.com,linkedin\.com\/in\/ana,ana,medium,"founder, hacker",vegana/);
 });
@@ -345,7 +345,87 @@ test("una base de antes de los correos: sus filas quedan anterior y solo el coma
     assert.equal(o.codigo, 0); assert.equal(o.salida, `Enviado a destino@ejemplo.com con el diseño texto: ${hacia("destino@ejemplo.com")[0].id}\n`);
     assert.equal(hacia("destino@ejemplo.com").length, 1); assert.equal(hacia("destino@ejemplo.com")[0].campos.text, TEXTO("Ana", true));
     assert.equal(mira(archivo).length, 9);
-    for (const mal of [["correo:probar"], ["correo:probar", "sin-arroba"], ["correo:anteriores", "todos"]]) assert.match((await orden(mal, env)).salida, /^Uso: node server\.mjs admin:create .* \| correo:probar <destino> \| correo:anteriores \[enviar\]\n$/);
+    for (const mal of [["correo:probar"], ["correo:probar", "sin-arroba"], ["correo:anteriores", "todos"]]) assert.match((await orden(mal, env)).salida, /^Uso: node server\.mjs admin:create .* \| correo:probar <destino> \| correo:anteriores \[enviar\] \| aprobado:probar <destino>\n$/);
     assert.equal(pedidos.length, n + 5);                        // vieja1, vieja3, the failing one twice, the test email
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---- admission, in three steps: inscrito → aprobado → correo de aprobado enviado
+const accion = (ruta, campos, extra = {}) => fetch(base + ruta, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", ...auth, ...extra }, body: new URLSearchParams(campos) });
+const idDe = async correo => +(await fila(correo)).id;
+const ASUNTO_APROBADO = "Tienes un puesto en el Poker Night";
+const aprobados = correo => hacia(correo).filter(p => p.campos.subject === ASUNTO_APROBADO);
+test("aprobar no envía nada; el correo de aprobado sale cuando se pide, una vez por dirección", async () => {
+  await quieto();
+  assert.equal((await inscribe({ nombre: "Pía Rojas Lagos", correo: "pia@ejemplo.com" })).status, 201); await quieto();
+  const id = await idDe("pia@ejemplo.com"); assert.equal(hacia("pia@ejemplo.com").length, 1);   // the confirmation, nothing else
+  let html = await lista();
+  assert.match(html, /<th scope="col">Admisión<\/th>/); assert.match(html, new RegExp(`<form method="post" action="/admin/aprobar"><input type="hidden" name="id" value="${id}"><button type="submit" class="chico" aria-label="Aprobar: Pía Rojas Lagos">Aprobar</button>`));
+  // without a session, or from another site, the buttons do nothing
+  assert.equal((await fetch(base + "/admin/aprobar", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `id=${id}` })).headers.get("location"), "/admin/login");
+  assert.equal((await accion("/admin/aprobar", { id }, { origin: "https://otro.ejemplo" })).status, 403);
+  assert.equal((await accion("/admin/aprobar", { id }, { origin: "null" })).status, 403);   // a page that hides where it comes from is not trusted either
+  assert.equal((await fila("pia@ejemplo.com")).estado, "");
+  // step 2: approved, by whom and when, and still no email
+  let r = await accion("/admin/aprobar", { id }, { origin: base });
+  assert.equal(r.status, 303); assert.equal(r.headers.get("location"), `/admin?m=aprobado&id=${id}`);
+  let f = await fila("pia@ejemplo.com"); assert.equal(f.estado, "aprobado"); assert.equal(f.estado_por, "admin@platan.us"); assert.match(f.estado_fecha, /^\d{4}-\d\d-\d\dT/); assert.equal(f.admision, "");
+  await new Promise(r => setTimeout(r, 100)); assert.equal(aprobados("pia@ejemplo.com").length, 0);
+  html = await (await fetch(base + `/admin?m=aprobado&id=${id}`, { headers: auth })).text();
+  assert.match(html, /Aprobaste a Pía Rojas Lagos\. El correo de aprobado no sale hasta que lo envíes\./); assert.match(html, /1 aprobada de 24 puestos · 0 con correo de aprobado/);
+  assert.match(html, /<b>Inscrito<\/b><i>→<\/i><b class="ahora">Aprobado<\/b><i>→<\/i>Correo enviado/);
+  assert.match(html, /aria-label="Enviar correo de aprobado: Pía Rojas Lagos"/); assert.match(html, /aria-label="Quitar aprobación: Pía Rojas Lagos"/);
+  // approving twice, or taking back, changes only what it should
+  assert.equal((await accion("/admin/aprobar", { id })).headers.get("location"), `/admin?m=nada&id=${id}`);
+  assert.equal((await accion("/admin/desaprobar", { id })).headers.get("location"), `/admin?m=desaprobado&id=${id}`); assert.equal((await fila("pia@ejemplo.com")).estado, "");
+  assert.equal((await accion("/admin/enviar-aprobado", { id })).headers.get("location"), `/admin?m=nada&id=${id}`);   // not approved: no email
+  await accion("/admin/aprobar", { id });
+  // the preview shows her email before it goes
+  const vista = await (await fetch(base + `/admin/correo-aprobado?id=${id}`, { headers: auth })).text();
+  assert.match(vista, /Hola Pía:/); assert.match(vista, /src="\/correo\/aprobado\/cartas\.jpg"/);
+  // step 3: the email, through Mailgun, with the same sender and reply address as the confirmation
+  r = await accion("/admin/enviar-aprobado", { id }); assert.equal(r.headers.get("location"), `/admin?m=encolado&id=${id}`);
+  await hasta(async () => (await fila("pia@ejemplo.com")).admision === "enviado");
+  const [p, ...mas] = aprobados("pia@ejemplo.com"); assert.equal(mas.length, 0);
+  assert.equal(p.campos.from, "Platanus Poker Night <poker@prueba.test>"); assert.equal(p.campos["h:Reply-To"], "hola@prueba.test");
+  assert.match(p.campos.text, /^Hola Pía:\n\nTienes un puesto en el Platanus Poker Night 2026\./); assert.match(p.campos.text, /Si no puedes venir, responde a este correo/);
+  assert.match(p.campos.html, /cartas\.jpg/); assert.doesNotMatch(p.campos.text, /AWS/);
+  f = await fila("pia@ejemplo.com"); assert.equal(f.admision_detalle, p.id); assert.equal(f.admision_intentos, "1");
+  html = await lista(); assert.match(html, /<b>Inscrito<\/b><i>→<\/i><b>Aprobado<\/b><i>→<\/i><b class="ahora">Correo enviado<\/b>/); assert.match(html, /1 aprobada de 24 puestos · 1 con correo de aprobado/);
+  // once: pressing again sends nothing, and an approval whose email went out cannot be taken back here
+  assert.equal((await accion("/admin/enviar-aprobado", { id })).headers.get("location"), `/admin?m=nada&id=${id}`);
+  assert.equal((await accion("/admin/desaprobar", { id })).headers.get("location"), `/admin?m=nada&id=${id}`);
+  // another sign-up with her address, approved too: no second email
+  await inscribe({ nombre: "Pía Otra Vez", correo: "pia@ejemplo.com" }); await quieto();
+  const otra = await idDe("pia@ejemplo.com"); assert.notEqual(otra, id); await accion("/admin/aprobar", { id: otra });
+  assert.equal((await accion("/admin/enviar-aprobado", { id: otra })).headers.get("location"), `/admin?m=repetido&id=${otra}`);
+  assert.match(await (await fetch(base + `/admin?m=repetido&id=${otra}`, { headers: auth })).text(), /pia@ejemplo\.com ya tiene su correo de aprobado en otra inscripción: no se envió otro\./);
+  await new Promise(r => setTimeout(r, 100)); assert.equal(aprobados("pia@ejemplo.com").length, 1);
+  // the CSV carries every step
+  const c = await fila("pia@ejemplo.com"); for (const k of ["estado", "estado_fecha", "estado_por", "admision", "admision_fecha", "admision_detalle", "admision_intentos"]) assert.ok(k in c, k);
+});
+test("enviar a todos los aprobados que no lo tienen, con una página para confirmar", async () => {
+  await quieto();
+  for (const [nombre, correo] of [["Uno Lote", "lote1@ejemplo.com"], ["Dos Lote", "lote2@ejemplo.com"], ["Tres Lote", "lote3@ejemplo.com"]]) await inscribe({ nombre, correo });
+  await quieto(); await accion("/admin/aprobar", { id: await idDe("lote1@ejemplo.com") }); await accion("/admin/aprobar", { id: await idDe("lote2@ejemplo.com") });
+  // the duplicate approved row of pia is not offered: her address already has it
+  const html = await lista(); assert.match(html, /<a href="\/admin\/enviar-aprobados">Enviar el correo de aprobado a las 2 personas aprobadas que no lo tienen<\/a>/);
+  const conf = await (await fetch(base + "/admin/enviar-aprobados", { headers: auth })).text();
+  assert.match(conf, /<li>Uno Lote · lote1@ejemplo\.com<\/li><li>Dos Lote · lote2@ejemplo\.com<\/li><\/ul>/); assert.doesNotMatch(conf, /Tres Lote|pia@/); assert.match(conf, />Enviar a 2 personas<\/button>/);
+  assert.equal(aprobados("lote1@ejemplo.com").length + aprobados("lote2@ejemplo.com").length, 0);   // seeing the page sends nothing
+  const ids = [...conf.matchAll(/name="id" value="(\d+)"/g)].map(m => m[1]);
+  const r = await fetch(base + "/admin/enviar-aprobados", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", ...auth }, body: ids.map(i => `id=${i}`).join("&") });
+  assert.equal(r.headers.get("location"), "/admin?m=todos&n=2");
+  await hasta(async () => (await fila("lote1@ejemplo.com")).admision === "enviado" && (await fila("lote2@ejemplo.com")).admision === "enviado");
+  assert.equal(aprobados("lote1@ejemplo.com").length, 1); assert.equal(aprobados("lote2@ejemplo.com").length, 1); assert.equal(aprobados("lote3@ejemplo.com").length, 0);
+  assert.match(await (await fetch(base + "/admin/enviar-aprobados", { headers: auth })).text(), /No hay personas aprobadas sin su correo\./);
+  assert.doesNotMatch(await lista(), /href="\/admin\/enviar-aprobados"/);
+});
+test("si Mailgun rechaza el correo de aprobado queda en error y se puede reintentar", async () => {
+  await quieto(); const id = await idDe("falla401@ejemplo.com"); await accion("/admin/aprobar", { id });
+  await accion("/admin/enviar-aprobado", { id }); await hasta(async () => (await fila("falla401@ejemplo.com")).admision === "error");
+  assert.equal((await fila("falla401@ejemplo.com")).admision_detalle, "401 Forbidden"); assert.equal(await barrerAdmision(Date.now() + 1e9), 0);   // a no is not retried on its own
+  const html = await lista(); assert.match(html, /<b>Aprobado<\/b><i>→<\/i><b class="ahora mal">Correo con error<\/b>/); assert.match(html, /aria-label="Reintentar el correo: Sin Permiso"/); assert.match(html, /<div class="detalle">401 Forbidden<\/div>/);
+  assert.equal((await accion("/admin/enviar-aprobado", { id })).headers.get("location"), `/admin?m=encolado&id=${id}`);   // pressed again: one more try
+  await hasta(async () => (await fila("falla401@ejemplo.com")).admision === "error" && aprobados("falla401@ejemplo.com").length === 2);
 });

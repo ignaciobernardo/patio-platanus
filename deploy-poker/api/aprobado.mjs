@@ -8,12 +8,12 @@ const ASUNTO = "Tienes un puesto en el Poker Night", PREVIA = "Te esperamos el j
 export function correoAprobado(datos, { sitio = "https://poker.platan.us", responder = false } = {}) {
   const raiz = esc(String(sitio || "").replace(/\/+$/, "")), primer = limpio(datos?.nombre).split(" ")[0], saludo = primer ? `Hola ${primer}:` : "Hola:";
   const ceder = "Si no puedes venir, responde a este correo y le damos tu puesto a otra persona.";
-  const texto = [saludo, "Tienes un puesto en el Platanus Poker Night 2026.", "Te esperamos el jueves 17 de diciembre a las 18:30 en Platanus HQ.",
+  const texto = [saludo, "Tienes un puesto en el Platanus Poker Night 2026.", "Revisamos tu postulación y te guardamos un lugar en una de las mesas. Te esperamos.",
     HECHOS.map(h => h[2]).join("\n"), responder ? ceder : "", "Platanus\nhttps://poker.platan.us"].filter(Boolean).join("\n\n");
   const filas = [
     fila(esc(saludo), { arriba: 20 }),
     fila("Tienes un puesto en el Platanus Poker Night&nbsp;2026.", { arriba: 10, tam: 24, alto: 30, peso: 700, clase: "h", extra: "letter-spacing:-0.3px;", tag: "h1" }),
-    fila("Te esperamos el jueves 17 de diciembre a las 18:30 en Platanus&nbsp;HQ.", { arriba: 18, alto: 27 }),
+    fila("Revisamos tu postulación y te guardamos un lugar en una de las mesas. Te&nbsp;esperamos.", { arriba: 18, alto: 27 }),
     ...HECHOS.flatMap(([fuerte, detalle], i) => i
       ? [fila(esc(fuerte), { arriba: 20, alto: 24, peso: 700 }), fila(esc(detalle), { arriba: 2, tam: 15, alto: 22, color: TENUE })]
       : [fila(esc(fuerte), { arriba: 52, tam: 20, alto: 26, peso: 700, color: AMARILLO, clase: "h2" }), fila(esc(detalle), { arriba: 4, alto: 24 })]),
