@@ -9,10 +9,10 @@
 // its back or something covers it), blurred along its motion and out of focus like the render is.
 
 export async function cargar(n, base) {
-  const meta = await (await fetch(`${base}fin${n}.json?v=12141533`)).json();
+  const meta = await (await fetch(`${base}fin${n}.json?v=12141716`)).json();
   // (both end in .bin: a name the CDN in front of the site keeps at its edge; with another ending every visitor fetched the frames from the origin)
-  const [pack, pista] = await Promise.all([fetch(`${base}fin${n}_cuadros.bin?v=12141533`).then(r => r.blob()), fetch(`${base}fin${n}_pista.bin?v=12141533`).then(r => r.arrayBuffer())]);
-  const final = new Image(); final.src = `${base}fin${n}.jpg?v=12141533`; final.decode().catch(() => {});
+  const [pack, pista] = await Promise.all([fetch(`${base}fin${n}_cuadros.bin?v=12141716`).then(r => r.blob()), fetch(`${base}fin${n}_pista.bin?v=12141716`).then(r => r.arrayBuffer())]);
+  const final = new Image(); final.src = `${base}fin${n}.jpg?v=12141716`; final.decode().catch(() => {});
   return { n, meta, pack, pista: new Int16Array(pista), final };
 }
 

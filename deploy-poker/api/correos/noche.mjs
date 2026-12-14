@@ -10,9 +10,9 @@ const ENLACE = "https://poker.platan.us", ASUNTO = "Recibimos tu inscripción al
 // each fact as the email shows it (a strong line and a quiet one, like the cards on the table) and as plain text
 export const HECHOS = [
   ["Jueves 17 de diciembre", "18:30 a 00:00", "Jueves 17 de diciembre, 18:30 a 00:00"],
-  ["Platanus HQ", "No hay estacionamiento: ven en Uber", "Platanus HQ. No hay estacionamiento: ven en Uber."],
+  ["Platanus HQ", "Mejor ven en Uber; también hay estacionamiento en la calle", "Platanus HQ. Mejor ven en Uber; también hay estacionamiento en la calle."],
   ["24 jugadores", "3 mesas y 1 mesa final", "24 jugadores: 3 mesas y 1 mesa final"],
-  ["Buy-in $25.000", "Más $25.000 extra", "Buy-in $25.000, más $25.000 extra"],
+  ["Buy-in $25.000", "Recompra de $25.000", "Buy-in $25.000, recompra de $25.000"],
   ["Pizza y whisky", "Chelas, sin alcohol, bebidas y música", "Pizza y whisky. Chelas, sin alcohol, bebidas y música."],
 ];
 const NIVELES = { "nunca jugué": "Nunca jugué", beginner: "Beginner", medium: "Medium", pro: "Pro" };   // as printed on the sign-up sheet

@@ -7,7 +7,7 @@ const ASUNTO = "Tienes un puesto en el Poker Night", PREVIA = "Te esperamos el j
 
 export function correoAprobado(datos, { sitio = "https://poker.platan.us", responder = false } = {}) {
   const raiz = esc(String(sitio || "").replace(/\/+$/, "")), primer = limpio(datos?.nombre).split(" ")[0], saludo = primer ? `Hola ${primer}:` : "Hola:";
-  const ceder = "Si no puedes venir, responde a este correo y le damos tu puesto a otra persona.";
+  const ceder = "Si no puedes venir, responde a este correo para poder darle tu puesto a otra persona.";
   const texto = [saludo, "Tienes un puesto en el Platanus Poker Night 2026.", "Revisamos tu postulación y te guardamos un lugar en una de las mesas. Te esperamos.",
     HECHOS.map(h => h[2]).join("\n"), responder ? ceder : "", "Platanus\nhttps://poker.platan.us"].filter(Boolean).join("\n\n");
   const filas = [

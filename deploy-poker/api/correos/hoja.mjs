@@ -20,16 +20,16 @@ const mayus = s => s ? s[0].toLocaleUpperCase("es") + s.slice(1) : s;
 // (the &nbsp; keep a last word from wrapping alone on a narrow phone); the plain text keeps the sentences whole.
 const HECHOS = [
   ["Jueves 17 de diciembre", "18:30 a 00:00"],
-  ["Platanus HQ", "No hay estacionamiento: ven&nbsp;en&nbsp;Uber"],
+  ["Platanus HQ", "Mejor ven en Uber; también hay estacionamiento en la&nbsp;calle"],
   ["24 jugadores", "3 mesas y 1 mesa final"],
-  ["Buy-in $25.000", "Más $25.000 extra"],
+  ["Buy-in $25.000", "Recompra de $25.000"],
   ["Pizza y whisky", "Chelas, sin alcohol, bebidas&nbsp;y&nbsp;música"],
 ];
 const HECHOS_TEXTO = [
   "Jueves 17 de diciembre, 18:30 a 00:00",
-  "Platanus HQ. No hay estacionamiento: ven en Uber.",
+  "Platanus HQ. Mejor ven en Uber; también hay estacionamiento en la calle.",
   "24 jugadores: 3 mesas y 1 mesa final",
-  "Buy-in $25.000, más $25.000 extra",
+  "Buy-in $25.000, recompra de $25.000",
   "Pizza y whisky. Chelas, sin alcohol, bebidas y música.",
 ];
 

@@ -9,7 +9,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 export const MUESTRA = { nombre: "Ana Pérez", correo: "ana@ejemplo.com", linkedin: "linkedin.com/in/ana", x: "ana", nivel: "medium", rol: "founder, hacker", alimentacion: "vegana" };
 
 const ASUNTO = "Recibimos tu inscripción al Poker Night";
-const HECHOS = ["Jueves 17 de diciembre, 18:30 a 00:00", "Platanus HQ. No hay estacionamiento: ven en Uber.", "24 jugadores: 3 mesas y 1 mesa final", "Buy-in $25.000, más $25.000 extra", "Pizza y whisky. Chelas, sin alcohol, bebidas y música."];
+const HECHOS = ["Jueves 17 de diciembre, 18:30 a 00:00", "Platanus HQ. Mejor ven en Uber; también hay estacionamiento en la calle.", "24 jugadores: 3 mesas y 1 mesa final", "Buy-in $25.000, recompra de $25.000", "Pizza y whisky. Chelas, sin alcohol, bebidas y música."];
 export function correoTexto(datos, { sitio = "https://poker.platan.us", responder = false } = {}) {   // the built-in design: the same words as text and as bare HTML
   const primer = String(datos?.nombre ?? "").trim().split(/\s+/)[0], visible = sitio.replace(/^https?:\/\//, "").replace(/\/+$/, "");
   const parrafos = [primer ? `Hola ${primer}:` : "Hola:", "Recibimos tu inscripción al Platanus Poker Night 2026.", "Hay 24 puestos. Revisaremos las postulaciones on a rolling basis y te avisaremos por este correo.",

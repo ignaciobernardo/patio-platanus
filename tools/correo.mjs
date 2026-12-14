@@ -19,10 +19,10 @@ for (const f of readdirSync(DIR).filter(f => f.endsWith(".mjs")).sort()) {
     console.log("ok", slug, (Buffer.byteLength(c.html) / 1024).toFixed(1) + " KB");
   } catch (e) { console.log("FALLA", slug, String(e && e.stack || e).slice(0, 400)); }
 }
-{ // the email of the approved (deploy-poker/api/aprobado.mjs), shown with the others
-  const m = await import(ROOT + "deploy-poker/api/aprobado.mjs?" + Date.now()), c = m.correoAprobado(datos, { sitio: "http://localhost:8144/deploy-poker/site", responder: true });
-  writeFileSync(OUT + "aprobado.html", c.html); writeFileSync(OUT + "aprobado.txt", `Asunto: ${c.asunto}\n\n${c.texto}\n`);
-  hechos.push({ slug: "aprobado", nombre: "Correo de aprobado: " + m.nombre, asunto: c.asunto, kb: (Buffer.byteLength(c.html) / 1024).toFixed(1) }); console.log("ok aprobado");
+for (const [slug, archivo, fn, titulo] of [["aprobado", "aprobado.mjs", "correoAprobado", "Correo de aprobado"], ["rechazado", "rechazado.mjs", "correoRechazado", "Correo de no quedó"]]) {   // the admission emails, shown with the others
+  const m = await import(ROOT + "deploy-poker/api/" + archivo + "?" + Date.now()), c = m[fn](datos, { sitio: "http://localhost:8144/deploy-poker/site", responder: true });
+  writeFileSync(OUT + slug + ".html", c.html); writeFileSync(OUT + slug + ".txt", `Asunto: ${c.asunto}\n\n${c.texto}\n`);
+  hechos.push({ slug, nombre: titulo, asunto: c.asunto, kb: (Buffer.byteLength(c.html) / 1024).toFixed(1) }); console.log("ok", slug);
 }
 writeFileSync(OUT + "index.html", `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Correos · Poker Night</title>
 <style>body{margin:0;padding:40px 40px 80px;background:#0c0c0c;color:#f4f4f0;font:15px/1.45 "Ubuntu","Helvetica Neue",Arial,sans-serif}h1{font-size:22px;margin:0 0 6px}p{margin:0 0 4px;color:#a8a8a0}

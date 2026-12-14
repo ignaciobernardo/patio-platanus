@@ -3,7 +3,7 @@
 FROM node:24-alpine
 WORKDIR /app
 # El servicio, el correo de confirmación y sus diseños. Las pruebas (api/*.test.mjs) no entran.
-COPY api/server.mjs api/correo.mjs api/envio.mjs api/aprobado.mjs ./
+COPY api/server.mjs api/correo.mjs api/envio.mjs api/aprobado.mjs api/rechazado.mjs ./
 COPY api/correos/ ./correos/
 ENV PORT=8145 DB_PATH=/data/inscripciones.db NODE_NO_WARNINGS=1
 RUN mkdir /data && chown node:node /data
