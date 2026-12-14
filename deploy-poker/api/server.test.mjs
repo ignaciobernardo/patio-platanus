@@ -31,7 +31,7 @@ await new Promise(r => mailgun.listen(0, "127.0.0.1", r));
 // every mail variable is set here, so a real key in the shell that runs the tests is never used
 const CORREO_ENV = { CORREO_DISENO: "texto", MAILGUN_API_KEY: "llave-de-prueba", MAILGUN_DOMAIN: "mg.prueba.test", MAILGUN_BASE_URL: `http://127.0.0.1:${mailgun.address().port}`, MAIL_FROM: "Platanus Poker Night <poker@prueba.test>", MAIL_REPLY_TO: "hola@prueba.test" };
 Object.assign(process.env, { DB_PATH: ":memory:" }, CORREO_ENV);
-const { servidor, validar, creaAdmin, barrer, barrerAdmision } = await import("./server.mjs");
+const { servidor, validar, creaAdmin, barrer, barrerAdmision, barrerAsistencia, plazoDesde, legible } = await import("./server.mjs");
 const { correoTexto, cargaDiseno, seguro, MUESTRA } = await import("./correo.mjs");
 const { configuracion, enviar, enviable } = await import("./envio.mjs");
 let base;
@@ -72,7 +72,7 @@ test("validar limpia y rechaza", () => {
 test("guarda una inscripción y aparece en el admin y el csv", async () => {
   assert.equal((await post(buena)).status, 201);
   const html = await (await fetch(base + "/admin", { headers: auth })).text();
-  assert.match(html, /Ana Pérez/); assert.match(html, /<p>1 persona · 0 aprobadas de 24 puestos · 0 con correo de aprobado · 0 no quedaron</);
+  assert.match(html, /Ana Pérez/); assert.match(html, /<p>1 persona · 0 aprobadas de 24 puestos · 0 con correo de aprobado · 0 confirmaron · 0 no quedaron</);
   const c = await (await fetch(base + "/admin.csv", { headers: auth })).text();
   assert.match(c, /Ana Pérez,ana@ejemplo\.com,linkedin\.com\/in\/ana,ana,medium,"founder, hacker",vegana/);
 });
@@ -388,7 +388,9 @@ test("aprobar no envía nada; el correo de aprobado sale cuando se pide, una vez
   await hasta(async () => (await fila("pia@ejemplo.com")).admision === "enviado");
   const [p, ...mas] = aprobados("pia@ejemplo.com"); assert.equal(mas.length, 0);
   assert.equal(p.campos.from, "Platanus Poker Night <poker@prueba.test>"); assert.equal(p.campos["h:Reply-To"], "hola@prueba.test");
-  assert.match(p.campos.text, /^Hola Pía:\n\nTienes un puesto en el Platanus Poker Night 2026\./); assert.match(p.campos.text, /Si no puedes venir, responde a este correo para poder darle tu puesto a otra persona\./);
+  assert.match(p.campos.text, /^Hola Pía:\n\nTienes un puesto en el Platanus Poker Night 2026\./); assert.match(p.campos.text, /Si no puedes venir, avísanos con el botón de arriba para poder darle tu puesto a otra persona\./);
+  assert.match(p.campos.text, /El buy-in es de \$25\.000 y se paga al llegar\. Durante la noche puedes hacer una recompra de \$25\.000 si quieres\./);
+  assert.match(p.campos.text, /Confirmo que voy: https:\/\/poker\.platan\.us\/asistencia\/[A-Za-z0-9_-]{24}\nNo podré ir: https:\/\/poker\.platan\.us\/asistencia\/[A-Za-z0-9_-]{24}\?r=no/);
   assert.match(p.campos.html, /cartas\.jpg/); assert.doesNotMatch(p.campos.text, /AWS/);
   f = await fila("pia@ejemplo.com"); assert.equal(f.admision_detalle, p.id); assert.equal(f.admision_intentos, "1");
   html = await lista(); assert.match(html, /<b>Inscrito<\/b><i>→<\/i><b>Aprobado<\/b><i>→<\/i><b class="ahora">Correo enviado<\/b>/); assert.match(html, /1 aprobada de 24 puestos · 1 con correo de aprobado/);
@@ -496,4 +498,67 @@ test("eliminar saca a alguien de la lista sin borrarlo; borrar para siempre es o
   assert.equal((await accion("/admin/eliminar", { id: l })).headers.get("location"), `/admin?m=nada&id=${l}`);
   retenidos.pop()(); await hasta(async () => (await fila("lento3@ejemplo.com")).admision === "enviado");
   assert.match(await lista(), /aria-label="Eliminar: Lenta Tres"/);   // sent: it can leave the list now
+});
+
+// ---- attendance: the approval email asks to confirm, with a deadline; the person answers on their own page
+const claveDe = texto => texto.match(/\/asistencia\/([A-Za-z0-9_-]{24})/)[1];
+const responder = (clave, r, extra = {}) => fetch(base + "/asistencia/" + clave, { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", ...extra }, body: new URLSearchParams({ r }) });
+test("confirmar asistencia: la página no cambia nada al abrirla, el botón sí; el admin lo muestra", async () => {
+  await quieto();
+  await inscribe({ nombre: "Tere Soto", correo: "tere@ejemplo.com" }); await quieto(); const id = await idDe("tere@ejemplo.com");
+  await accion("/admin/aprobar", { id }); await accion("/admin/enviar-aprobado", { id }); await hasta(async () => (await fila("tere@ejemplo.com")).admision === "enviado");
+  const [p] = aprobados("tere@ejemplo.com"), clave = claveDe(p.campos.text);
+  assert.match(p.campos.text, /confírmanos que vienes antes del (lunes|martes|miércoles|jueves|viernes|sábado|domingo) \d+ de diciembre a las \d\d:\d\d\./);
+  assert.match(p.campos.html, new RegExp(`href="https://poker\\.platan\\.us/asistencia/${clave}"[^>]*>Confirmo que voy</a>`)); assert.match(p.campos.html, new RegExp(`/asistencia/${clave}\\?r=no"[^>]*>No podré ir</a>`));
+  let f = await fila("tere@ejemplo.com"); assert.equal(f.asistencia, ""); assert.match(f.confirmar_hasta, /^\d{4}-\d\d-\d\dT/); assert.ok(!("clave" in f));   // the key never goes to the CSV
+  let html = await lista(); assert.match(html, /Esperando que confirme hasta el/);
+  // opening the link (as a mail scanner does) changes nothing
+  let pag = await (await fetch(base + "/asistencia/" + clave)).text();
+  assert.match(pag, /Tere, tienes un puesto en el Platanus Poker Night 2026\./); assert.match(pag, /El buy-in es de \$25\.000 y se paga al llegar\./); assert.match(pag, /value="si"><button type="submit" class="si">Confirmo que voy/);
+  assert.match(await (await fetch(base + "/asistencia/" + clave + "?r=no")).text(), /¿No puedes ir, Tere\?/);
+  assert.equal((await fila("tere@ejemplo.com")).asistencia, "");
+  // from another site, or with a made-up key, nothing either
+  assert.equal((await responder(clave, "si", { origin: "https://otro.ejemplo" })).status, 403);
+  assert.equal((await fetch(base + "/asistencia/claveinventadaclaveinventada")).status, 404);
+  assert.equal((await responder("claveinventadaclaveinventada", "si")).status, 404);
+  assert.equal((await fila("tere@ejemplo.com")).asistencia, "");
+  // she confirms; then she cannot come after all
+  let r = await responder(clave, "si", { origin: base }); assert.equal(r.status, 303); assert.equal(r.headers.get("location"), "/asistencia/" + clave);
+  f = await fila("tere@ejemplo.com"); assert.equal(f.asistencia, "confirmado");
+  assert.match(await (await fetch(base + "/asistencia/" + clave)).text(), /Listo, Tere: te esperamos\./);
+  html = await lista(); assert.match(html, /<b class="ahora">Confirmó<\/b>/); assert.match(html, /· 1 confirmó · /);
+  await responder(clave, "no"); assert.equal((await fila("tere@ejemplo.com")).asistencia, "no_va");
+  assert.match(await (await fetch(base + "/asistencia/" + clave)).text(), /Gracias por avisarnos\./);
+  await responder(clave, "si"); assert.equal((await fila("tere@ejemplo.com")).asistencia, "no_va");   // a seat given up is not taken back from the link
+  assert.match(await lista(), /<b class="ahora mal">No va<\/b>/);
+});
+test("recordatorios antes del plazo, y vence si nadie responde; el admin puede pedir otra vez", async () => {
+  await quieto();
+  await inscribe({ nombre: "Lalo Paz", correo: "lalo@ejemplo.com" }); await quieto(); const id = await idDe("lalo@ejemplo.com");
+  await accion("/admin/aprobar", { id }); await accion("/admin/enviar-aprobado", { id }); await hasta(async () => (await fila("lalo@ejemplo.com")).admision === "enviado");
+  const plazo = Date.parse((await fila("lalo@ejemplo.com")).confirmar_hasta), recuerdos = () => hacia("lalo@ejemplo.com").filter(p => p.campos.subject === "Confirma tu puesto en el Poker Night");
+  const suelta = setInterval(() => { while (retenidos.length) retenidos.pop()(); }, 5);   // others approved in earlier tests get their reminders too: the fake must not hold them
+  try {
+    await barrerAsistencia(plazo - 7 * 3600e3); assert.equal(recuerdos().length, 0);          // not yet
+    await barrerAsistencia(plazo - 5 * 3600e3); assert.equal(recuerdos().length, 1);          // 6 h before
+    await barrerAsistencia(plazo - 4 * 3600e3); assert.equal(recuerdos().length, 1);          // not twice
+    await barrerAsistencia(plazo - 1800e3); assert.equal(recuerdos().length, 2);              // 1 h before
+  } finally { clearInterval(suelta); }
+  assert.match(recuerdos()[0].campos.text, /^Hola Lalo:\n\nTodavía no confirmas tu puesto en el Platanus Poker Night 2026\./); assert.equal(claveDe(recuerdos()[0].campos.text), claveDe(aprobados("lalo@ejemplo.com")[0].campos.text));
+  assert.equal((await fila("lalo@ejemplo.com")).recordatorios, "2");
+  await barrerAsistencia(plazo + 1000); assert.equal((await fila("lalo@ejemplo.com")).asistencia, "vencido");
+  const clave = claveDe(recuerdos()[0].campos.text);
+  assert.match(await (await fetch(base + "/asistencia/" + clave)).text(), /El plazo para confirmar venció\./);
+  await responder(clave, "si"); assert.equal((await fila("lalo@ejemplo.com")).asistencia, "vencido");       // too late from the link
+  let html = await lista(); assert.match(html, /No confirmó a tiempo/); assert.match(html, /aria-label="Pedir confirmación otra vez: Lalo Paz"/);
+  assert.equal((await accion("/admin/pedir-confirmacion", { id })).headers.get("location"), `/admin?m=pedido&id=${id}`);
+  const f = await fila("lalo@ejemplo.com"); assert.equal(f.asistencia, ""); assert.ok(Date.parse(f.confirmar_hasta) > Date.now()); assert.equal(recuerdos().length, 3);
+  assert.equal(claveDe(recuerdos()[2].campos.text), clave);   // the same link works again
+  await responder(clave, "si"); assert.equal((await fila("lalo@ejemplo.com")).asistencia, "confirmado");
+});
+test("el plazo: 24 horas, nunca después del mediodía del jueves; y aprobado después, hasta que empiece", () => {
+  const h = 3600e3, mediodia = Date.parse("2026-12-17T12:00:00-03:00"), empieza = Date.parse("2026-12-17T18:30:00-03:00");
+  assert.equal(plazoDesde(Date.parse("2026-12-15T10:00:00-03:00")), Date.parse("2026-12-16T10:00:00-03:00"));
+  assert.equal(plazoDesde(Date.parse("2026-12-16T20:00:00-03:00")), mediodia); assert.equal(plazoDesde(mediodia + h), empieza);
+  assert.equal(legible("2026-12-16T13:00:00Z"), "miércoles 16 de diciembre a las 10:00");
 });

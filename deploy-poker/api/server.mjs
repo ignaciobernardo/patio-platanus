@@ -16,6 +16,9 @@
 // Admission, from /admin, in three steps: inscrito → aprobado or no quedó → its email sent. Deciding sends nothing; the email (aprobado.mjs,
 // rechazado.mjs) goes out only when an organiser presses its button, for one person or for everyone with that decision who does not have it.
 // A row can be deleted: it leaves the list for a section of deleted rows, where it can be restored or erased for good.
+// Attendance (adapted from Platanus AI Native): the approval email has a deadline and two buttons, "Confirmo que voy" and "No podré ir",
+// that lead to the person's own page (/asistencia/<clave>); it says the buy-in is paid on arrival. Reminders go out 6 h and 1 h before
+// the deadline; past it, the seat shows as expired in /admin and an organiser can ask again.
 // Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
 //      MAILGUN_SMTP_USER, MAILGUN_SMTP_PASS, MAIL_FROM (the way hack and forum send; without any of the three no email is sent and the rest
 //      works the same), MAILGUN_SMTP_HOST, MAILGUN_SMTP_PORT, MAILGUN_SMTP_SECURE, or the HTTP API's MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_BASE_URL
@@ -27,7 +30,7 @@ import { dirname } from "node:path";
 import { timingSafeEqual, scryptSync, randomBytes, createHash } from "node:crypto";
 import { cargaDiseno, MUESTRA } from "./correo.mjs";
 import { configuracion, enviar, enviable } from "./envio.mjs";
-import { correoAprobado } from "./aprobado.mjs";
+import { correoAprobado, BUYIN } from "./aprobado.mjs";
 import { correoRechazado } from "./rechazado.mjs";
 
 const PORT = +(process.env.PORT || 8145), DB_PATH = process.env.DB_PATH || "./data/inscripciones.db";
@@ -46,7 +49,8 @@ CREATE TABLE IF NOT EXISTS inscripciones (
   aviso TEXT NOT NULL DEFAULT 'anterior', aviso_fecha TEXT NOT NULL DEFAULT '', aviso_detalle TEXT NOT NULL DEFAULT '', aviso_intentos INTEGER NOT NULL DEFAULT 0,
   estado TEXT NOT NULL DEFAULT '', estado_fecha TEXT NOT NULL DEFAULT '', estado_por TEXT NOT NULL DEFAULT '',
   admision TEXT NOT NULL DEFAULT '', admision_fecha TEXT NOT NULL DEFAULT '', admision_detalle TEXT NOT NULL DEFAULT '', admision_intentos INTEGER NOT NULL DEFAULT 0,
-  eliminado TEXT NOT NULL DEFAULT '', eliminado_por TEXT NOT NULL DEFAULT ''
+  eliminado TEXT NOT NULL DEFAULT '', eliminado_por TEXT NOT NULL DEFAULT '',
+  asistencia TEXT NOT NULL DEFAULT '', asistencia_fecha TEXT NOT NULL DEFAULT '', confirmar_hasta TEXT NOT NULL DEFAULT '', clave TEXT NOT NULL DEFAULT '', recordatorios INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY AUTOINCREMENT, correo TEXT NOT NULL UNIQUE COLLATE NOCASE, clave TEXT NOT NULL, creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
 CREATE TABLE IF NOT EXISTS sesiones (token TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE, vence INTEGER NOT NULL);
@@ -58,7 +62,9 @@ const columnas = db.prepare("PRAGMA table_info(inscripciones)").all().map(c => c
 for (const [c, tipo] of [["correo", "TEXT NOT NULL DEFAULT ''"], ["aviso", "TEXT NOT NULL DEFAULT 'anterior'"], ["aviso_fecha", "TEXT NOT NULL DEFAULT ''"], ["aviso_detalle", "TEXT NOT NULL DEFAULT ''"], ["aviso_intentos", "INTEGER NOT NULL DEFAULT 0"],
   ["estado", "TEXT NOT NULL DEFAULT ''"], ["estado_fecha", "TEXT NOT NULL DEFAULT ''"], ["estado_por", "TEXT NOT NULL DEFAULT ''"],   // admission: '' inscrito · aprobado, and who and when
   ["admision", "TEXT NOT NULL DEFAULT ''"], ["admision_fecha", "TEXT NOT NULL DEFAULT ''"], ["admision_detalle", "TEXT NOT NULL DEFAULT ''"], ["admision_intentos", "INTEGER NOT NULL DEFAULT 0"],   // the decision's email: '' not asked · pendiente · enviado · error
-  ["eliminado", "TEXT NOT NULL DEFAULT ''"], ["eliminado_por", "TEXT NOT NULL DEFAULT ''"]])   // when and by whom a row was deleted ('' = in the list)
+  ["eliminado", "TEXT NOT NULL DEFAULT ''"], ["eliminado_por", "TEXT NOT NULL DEFAULT ''"],   // when and by whom a row was deleted ('' = in the list)
+  ["asistencia", "TEXT NOT NULL DEFAULT ''"], ["asistencia_fecha", "TEXT NOT NULL DEFAULT ''"],   // '' no answer yet · confirmado · no_va · vencido
+  ["confirmar_hasta", "TEXT NOT NULL DEFAULT ''"], ["clave", "TEXT NOT NULL DEFAULT ''"], ["recordatorios", "INTEGER NOT NULL DEFAULT 0"]])   // the deadline, the link's key, how many reminders went out
   if (!columnas.includes(c)) db.exec(`ALTER TABLE inscripciones ADD COLUMN ${c} ${tipo}`);
 const insertar = db.prepare("INSERT INTO inscripciones (nombre, correo, linkedin, x, nivel, rol, alimentacion, aviso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
 const todas = db.prepare("SELECT * FROM inscripciones ORDER BY id");
@@ -148,7 +154,7 @@ const paginaLista = (quien, todasLasFilas, aviso = null) => {
   const lote = Object.entries(DECISION).map(([e, d]) => { const n = sinCorreo(todasLasFilas, e).length; return n ? `<a href="${d.lote}">Enviar el ${d.correo} a ${n === 1 ? `la persona${d.quienes ? " " + d.quienes : ""} que no lo tiene` : `las ${n} personas${d.quienes ? " " + d.quienes + "s" : ""} que no lo tienen`}</a>` : ""; }).join("");
   return hoja("Inscripciones · Poker Night", `<main class="panel"><header class="arriba"><div class="marca" style="margin:0">${MARCA}</div>
 <form method="post" action="/admin/logout"><span>${esc(quien.correo)}</span><button type="submit" class="suave">Salir</button></form></header>
-<div class="cuenta"><h1>Inscripciones Poker Night 2026</h1><p>${filas.length} ${filas.length === 1 ? "persona" : "personas"} · ${aprobados.length} ${aprobados.length === 1 ? "aprobada" : "aprobadas"} de ${PUESTOS} puestos · ${aprobados.filter(f => f.admision === "enviado").length} con correo de aprobado · ${rechazados.length} no ${rechazados.length === 1 ? "quedó" : "quedaron"}</p>${todasLasFilas.length ? '<a href="/admin.csv">Descargar CSV</a>' : ""}</div>
+<div class="cuenta"><h1>Inscripciones Poker Night 2026</h1><p>${filas.length} ${filas.length === 1 ? "persona" : "personas"} · ${aprobados.length} ${aprobados.length === 1 ? "aprobada" : "aprobadas"} de ${PUESTOS} puestos · ${aprobados.filter(f => f.admision === "enviado").length} con correo de aprobado · ${aprobados.filter(f => f.asistencia === "confirmado").length} ${aprobados.filter(f => f.asistencia === "confirmado").length === 1 ? "confirmó" : "confirmaron"} · ${rechazados.length} no ${rechazados.length === 1 ? "quedó" : "quedaron"}</p>${todasLasFilas.length ? '<a href="/admin.csv">Descargar CSV</a>' : ""}</div>
 ${aviso ? `<p class="aviso${aviso.mal ? " mal" : ""}" role="status">${esc(aviso.texto)}</p>` : ""}
 <div class="lote">${lote}${Object.values(DECISION).map(d => `<a href="${d.ver}" target="_blank" rel="noopener">Ver el ${d.correo}</a>`).join("")}</div>
 ${filas.length ? `<div class="tabla"><table><thead><tr>${COLS.map(([, t]) => `<th scope="col">${t}</th>`).join("")}</tr></thead><tbody>${filas.map(f => `<tr>${COLS.map(([c]) => `<td${c === "nombre" ? ' class="n"' : c === "creado" ? ' class="f"' : ""}>${enlace(c, f[c], f)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : '<p class="vacio">Todavía no hay inscripciones.</p>'}
@@ -169,11 +175,13 @@ function admisionCelda(f) {
   const nombres = ["Inscrito", d ? d.paso : "Aprobado", f.admision === "pendiente" ? "Enviando correo" : f.admision === "error" ? "Correo con error" : "Correo enviado"];
   const pasos = `<div class="pasos">${nombres.map((t, i) => i < paso ? `<b${i === paso - 1 ? ` class="ahora${f.admision === "error" && i === 2 ? " mal" : ""}"` : ""}>${t}</b>` : t).join("<i>→</i>")}</div>`;
   const quitar = f.admision === "pendiente" ? [] : [boton("eliminar", f.id, "Eliminar", f.nombre, "quieto")];
-  const a = !d ? [boton("aprobar", f.id, "Aprobar", f.nombre), boton("rechazar", f.id, "No quedó", f.nombre, "suave")]
+  let a = !d ? [boton("aprobar", f.id, "Aprobar", f.nombre), boton("rechazar", f.id, "No quedó", f.nombre, "suave")]
     : f.admision === "" ? [boton(d.uno.slice(7), f.id, d.enviar, f.nombre), boton("desaprobar", f.id, d.deshacer, f.nombre, "suave")]
     : f.admision === "error" ? [boton(d.uno.slice(7), f.id, "Reintentar el correo", f.nombre), boton("desaprobar", f.id, d.deshacer, f.nombre, "suave")] : [];
   const cuando = f.admision === "enviado" && f.admision_fecha ? `<div class="pasos">${esc(fecha.format(new Date(f.admision_fecha)))}</div>` : "";
-  return pasos + cuando + `<div class="acciones">${[...a, ...quitar].join("")}</div>` + (f.admision === "error" && f.admision_detalle ? `<div class="detalle">${esc(f.admision_detalle)}</div>` : "");
+  const asiste = f.estado === "aprobado" && f.admision === "enviado" ? asistenciaLinea(f) : "";
+  if (f.estado === "aprobado" && f.admision === "enviado" && (f.asistencia === "vencido" || !f.clave)) a.push(boton("pedir-confirmacion", f.id, f.clave ? "Pedir confirmación otra vez" : "Pedir confirmación", f.nombre));
+  return pasos + cuando + asiste + `<div class="acciones">${[...a, ...quitar].join("")}</div>` + (f.admision === "error" && f.admision_detalle ? `<div class="detalle">${esc(f.admision_detalle)}</div>` : "");
 }
 const paginaConfirma = (faltan, estado) => { const d = DECISION[estado]; return hoja(`Enviar el ${d.correo} · Poker Night`, `<main class="panel confirma"><div class="marca">${MARCA}</div>
 <h1>Enviar el ${d.correo}</h1>${faltan.length ? `<p>Le llega a ${faltan.length === 1 ? "esta persona" : `estas ${faltan.length} personas`}, una vez a cada una${ENVIO.copia ? `, con copia oculta a ${esc(ENVIO.copia)}` : ""}:</p>
@@ -193,12 +201,76 @@ const otraAdmitida = db.prepare("SELECT 1 FROM inscripciones WHERE correo = ? AN
 const elimina = db.prepare("UPDATE inscripciones SET eliminado = ?, eliminado_por = ? WHERE id = ? AND eliminado = '' AND admision <> 'pendiente'");
 const restaura = db.prepare("UPDATE inscripciones SET eliminado = '', eliminado_por = '' WHERE id = ? AND eliminado <> ''");
 const borra = db.prepare("DELETE FROM inscripciones WHERE id = ? AND eliminado <> ''");   // only what was deleted first
+// ---- attendance. The deadline: 24 h after the approval email, but never after noon of the event day (and, approved later than that,
+// until the event starts). Reminders at the marks in MARCAS before it, at most one per sweep, counted so none repeats.
+const EVENTO = Date.parse("2026-12-17T18:30:00-03:00"), TOPE = Date.parse("2026-12-17T12:00:00-03:00"), VENTANA = 24 * 3600e3, MARCAS = [6 * 3600e3, 3600e3];
+const SITIO = (process.env.SITIO_URL || "https://poker.platan.us").replace(/\/+$/, "");
+export const plazoDesde = t => t >= TOPE ? EVENTO : Math.min(t + VENTANA, TOPE);
+const etapa = (plazo, t) => MARCAS.filter(h => t >= plazo - h).length;
+const partes = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Santiago" });
+export const legible = iso => { const p = Object.fromEntries(partes.formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.weekday} ${p.day} de ${p.month} a las ${p.hour}:${p.minute}`; };
+const prepara = db.prepare("UPDATE inscripciones SET clave = CASE WHEN clave = '' THEN ? ELSE clave END, confirmar_hasta = ?, recordatorios = ?, asistencia = '', asistencia_fecha = '' WHERE id = ?");
+const preparaPlazo = (id, ahora = Date.now()) => { const plazo = plazoDesde(ahora); prepara.run(randomBytes(18).toString("base64url"), new Date(plazo).toISOString(), etapa(plazo, ahora), id); };
+const porClave = db.prepare("SELECT * FROM inscripciones WHERE clave = ? AND clave <> ''");
+const responde = db.prepare("UPDATE inscripciones SET asistencia = ?, asistencia_fecha = ? WHERE id = ?");
+const esperando = db.prepare("SELECT * FROM inscripciones WHERE estado = 'aprobado' AND admision = 'enviado' AND asistencia = '' AND eliminado = '' AND confirmar_hasta <> '' ORDER BY id");
+const cuenta = db.prepare("UPDATE inscripciones SET recordatorios = ? WHERE id = ?");
+function asistenciaLinea(f) {                                  // what the organisers read under the steps of an approved person whose email went out
+  const t = f.asistencia === "confirmado" ? `<b class="ahora">Confirmó</b> · ${esc(fecha.format(new Date(f.asistencia_fecha)))}`
+    : f.asistencia === "no_va" ? `<b class="ahora mal">No va</b> · avisó el ${esc(fecha.format(new Date(f.asistencia_fecha)))}`
+    : f.asistencia === "vencido" ? `<b class="ahora mal">No confirmó a tiempo</b> · venció el ${esc(fecha.format(new Date(f.confirmar_hasta)))}`
+    : f.confirmar_hasta ? `Esperando que confirme hasta el ${esc(fecha.format(new Date(f.confirmar_hasta)))}${f.recordatorios ? ` · ${f.recordatorios} ${f.recordatorios === 1 ? "recordatorio" : "recordatorios"}` : ""}`
+    : "Su correo no pedía confirmar";
+  return `<div class="pasos">${t}</div>`;
+}
+export async function barrerAsistencia(ahora = Date.now()) {  // → how many reminders it sent. Expires what is past its deadline.
+  if (!ENVIO.activo) return 0; let n = 0;
+  for (const f of esperando.all()) {
+    const plazo = Date.parse(f.confirmar_hasta);
+    if (ahora >= plazo) { responde.run("vencido", ya(), f.id); console.log(`asistencia ${f.id}: venció`); continue; }
+    const toca = etapa(plazo, ahora); if (f.recordatorios >= toca) continue;
+    const r = await enviar(mensajeDecision(f, { recordatorio: true }), ENVIO).catch(e => ({ ok: false, error: String(e), reintentar: true }));
+    if (r.ok || !r.reintentar) cuenta.run(toca, f.id);         // a "later" from Mailgun is tried at the next sweep
+    console.log(`asistencia ${f.id}: recordatorio ${toca} ${r.ok ? "enviado" : "falló: " + r.error}`); if (r.ok) n++;
+  }
+  return n;
+}
+async function pideConfirmacion(id) {                         // an organiser asks again: a new deadline from now and the reminder, at once
+  const f = porId.get(id); if (!f || f.eliminado || f.estado !== "aprobado" || f.admision !== "enviado" || !["", "vencido"].includes(f.asistencia)) return "nada";
+  if (!ENVIO.activo) return "apagado";
+  preparaPlazo(f.id); const g = porId.get(f.id);
+  const r = await enviar(mensajeDecision(g, { recordatorio: !!f.clave }), ENVIO);
+  console.log(`asistencia ${f.id}: pedido ${r.ok ? "enviado" : "falló: " + r.error}`);
+  return r.ok ? "pedido" : "pedidofallo";
+}
+const paginaAsistencia = (f, aviso = "", r = "") => {          // the person's own page, in the email's colours
+  const ahora = Date.now(), plazo = f && Date.parse(f.confirmar_hasta), vencio = f && (f.asistencia === "vencido" || (f.asistencia === "" && ahora >= plazo));
+  const boton = (valor, texto, fuerte) => `<form method="post"><input type="hidden" name="r" value="${valor}"><button type="submit" class="${fuerte ? "si" : "no"}">${texto}</button></form>`;
+  const datos = `<p class="hechos"><b>Jueves 17 de diciembre, 18:30 a 00:00</b><br>Platanus HQ. Mejor ven en Uber; también hay estacionamiento en la calle.</p>`;
+  const cuerpo = !f ? `<h1>Este enlace no sirve</h1><p>Si te inscribiste y tienes dudas, responde al correo que te mandamos.</p>`
+    : f.asistencia === "confirmado" ? `<h1>Listo, ${esc(f.nombre.split(" ")[0])}: te esperamos.</h1>${datos}<p class="buyin">${esc(BUYIN)}</p><p class="suave">¿Al final no puedes ir? Avísanos para darle tu puesto a otra persona.</p>${boton("no", "No podré ir", false)}`
+    : f.asistencia === "no_va" ? `<h1>Gracias por avisarnos.</h1><p>Le daremos tu puesto a otra persona. Si cambias de planes, responde al correo que te mandamos y vemos si queda un lugar.</p>`
+    : vencio ? `<h1>El plazo para confirmar venció.</h1><p>Era hasta el ${esc(legible(f.confirmar_hasta))}. Si igual quieres venir, responde al correo que te mandamos y vemos si queda un puesto.</p>`
+    : r === "no" ? `<h1>¿No puedes ir, ${esc(f.nombre.split(" ")[0])}?</h1><p>Si nos avisas, le damos tu puesto a otra persona.</p><div class="botones">${boton("no", "No podré ir", true)}${boton("si", "Sí voy", false)}</div>`
+    : `<h1>${esc(f.nombre.split(" ")[0])}, tienes un puesto en el Platanus Poker Night 2026.</h1>${datos}<p class="buyin">${esc(BUYIN)}</p><p>Confírmanos que vienes antes del ${esc(legible(f.confirmar_hasta))}.</p><div class="botones">${boton("si", "Confirmo que voy", true)}${boton("no", "No podré ir", false)}</div>`;
+  return `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Confirma tu puesto · Poker Night</title><link rel="icon" href="/favicon.svg">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#050504;color:#fff;font:17px/1.55 "Ubuntu",system-ui,sans-serif}main{max-width:600px;margin:0 auto;padding:0 0 64px}
+img.foto{display:block;width:100%;height:auto}.texto{padding:8px 28px 0}h1{font-size:28px;line-height:1.2;margin:18px 0 18px}p{margin:0 0 16px}.hechos{color:#d9d6cc}.hechos b{color:#FFEC40}.buyin{font-weight:700}.suave{color:#a8a8a0}
+.aviso{color:#FFEC40;font-weight:700}.botones{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}form{margin:0}button{font:inherit;font-weight:700;height:52px;padding:0 24px;border:0;border-radius:10px;cursor:pointer}
+button.si{background:#FFEC40;color:#050504}button.si:hover{background:#fff27a}button.no{background:#1c1c1c;color:#fff}button.no:hover{background:#2a2a2a}button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.pie{margin-top:44px;color:#a8a8a0;font-size:15px}.pie a{color:#FFEC40}</style>
+<main><img class="foto" src="/correo/aprobado/cartas.jpg" width="1200" height="630" alt="Cinco cartas sobre la mesa de poker con los datos de la noche"><div class="texto">${aviso ? `<p class="aviso" role="status">${esc(aviso)}</p>` : ""}${cuerpo}<p class="pie">Platanus · <a href="https://poker.platan.us">poker.platan.us</a></p></div></main></html>`;
+};
+const golpesAsistencia = new Map();                            // at most 20 answers per address every 10 minutes
+function frenaAsistencia(ip) { const ahora = Date.now(), l = (golpesAsistencia.get(ip) || []).filter(t => ahora - t < 600e3); l.push(ahora); golpesAsistencia.set(ip, l); return l.length > 20; }
+
 function pideAdmision(id, estado) {                            // → 'encolado' | 'repetido' | 'apagado' | 'nada'. Queues one decision's email (one per address); the send starts at once
   const f = porId.get(id); if (!f || f.eliminado || f.estado !== estado || !["", "error"].includes(f.admision)) return "nada";
   if (!ENVIO.activo) return "apagado";
   if (otraAdmitida.get(f.correo, f.id)) return "repetido";
   if (!encola.run(ya(), f.id, estado).changes) return "nada";
-  admite({ ...f, admision: "pendiente", admision_intentos: 0 }).catch(e => console.error("admisión", f.id, e));
+  if (estado === "aprobado") preparaPlazo(f.id);               // the approval email carries its deadline and the person's link
+  admite({ ...porId.get(f.id), admision_intentos: 0 }).catch(e => console.error("admisión", f.id, e));
   return "encolado";
 }
 const lote = estado => f => { const r = f.getAll("id").map(Number).map(id => pideAdmision(id, estado)); return ahoraEs({ m: r.includes("apagado") ? "apagado" : "todos", n: r.filter(x => x === "encolado").length }); };
@@ -212,6 +284,7 @@ const ACCIONES = {                                             // POST /admin/<a
   "/admin/enviar-rechazados": lote("rechazado"),
   "/admin/eliminar": (f, quien) => ahoraEs({ m: elimina.run(ya(), quien.correo, +f.get("id")).changes ? "eliminado" : "nada", id: +f.get("id") }),
   "/admin/restaurar": f => ahoraEs({ m: restaura.run(+f.get("id")).changes ? "restaurado" : "nada", id: +f.get("id") }),
+  "/admin/pedir-confirmacion": async f => ahoraEs({ m: await pideConfirmacion(+f.get("id")), id: +f.get("id") }),
   "/admin/borrar": f => { const g = porId.get(+f.get("id")), ok = borra.run(+f.get("id")).changes; if (ok) console.log(`borrado ${g.id} (eliminado el ${g.eliminado})`); return ahoraEs({ m: ok ? "borrado" : "nada" }); },
 };
 function avisoDe(q) {                                         // the message after an action: fixed words, and the person's name read from the database
@@ -222,17 +295,20 @@ function avisoDe(q) {                                         // the message aft
     repetido: { texto: `${f ? f.correo : "Esa dirección"} ya recibió un correo de admisión desde otra inscripción: no se envió otro.`, mal: true },
     eliminado: { texto: `Eliminaste el registro de ${quien}. Queda abajo, en Eliminados, por si hay que restaurarlo.` }, restaurado: { texto: `${quien} vuelve a la lista.` },
     borrado: { texto: "Se borró el registro para siempre." },
+    pedido: { texto: `Le pedimos a ${quien} que confirme otra vez, con plazo hasta el ${f && f.confirmar_hasta ? legible(f.confirmar_hasta) : "nuevo plazo"}.` },
+    pedidofallo: { texto: `No se pudo mandar el pedido de confirmación a ${quien}: revisa el registro del servidor.`, mal: true },
     apagado: { texto: "Los correos están apagados en el servidor: no se envió nada.", mal: true }, nada: { texto: "No había nada que hacer: esa fila ya estaba en otro paso.", mal: true } }[m] || null;
 }
 // A decision's email goes out like the confirmation: tried at once, then by the sweep after 1, 5 and 20 minutes when Mailgun says "later".
 const pendientesAdm = db.prepare("SELECT * FROM inscripciones WHERE admision = 'pendiente' AND eliminado = '' ORDER BY id");
 const tomaAdm = db.prepare("UPDATE inscripciones SET admision_intentos = admision_intentos + 1, admision_fecha = ? WHERE id = ? AND admision = 'pendiente' AND estado IN ('aprobado', 'rechazado') AND eliminado = '' AND admision_intentos = ?");
 const cierraAdm = db.prepare("UPDATE inscripciones SET admision = ?, admision_fecha = ?, admision_detalle = ? WHERE id = ?"), anotaAdm = db.prepare("UPDATE inscripciones SET admision_detalle = ? WHERE id = ?");
-const mensajeDecision = (f, opciones = {}) => ({ para: f.correo, ...DECISION[f.estado].hacer({ nombre: f.nombre }, { responder: !!ENVIO.responder, ...opciones }) });
+const mensajeDecision = (f, opciones = {}) => ({ para: f.correo, ...DECISION[f.estado].hacer({ nombre: f.nombre }, { responder: !!ENVIO.responder,
+  ...(f.estado === "aprobado" && f.clave && f.confirmar_hasta ? { confirmar: { url: `${SITIO}/asistencia/${f.clave}`, hasta: legible(f.confirmar_hasta) } } : {}), ...opciones }) });
 async function admite(f) {
   if (f.admision_intentos >= INTENTOS) return cierraAdm.run("error", ya(), f.admision_detalle || "sin respuesta", f.id);
   if (!tomaAdm.run(ya(), f.id, f.admision_intentos).changes) return;
-  let m; try { m = mensajeDecision(f); } catch (e) { return cierraAdm.run("error", ya(), "el correo no se pudo armar: " + String(e?.message || e).slice(0, 150), f.id); }
+  let m; try { m = mensajeDecision(porId.get(f.id)); } catch (e) { return cierraAdm.run("error", ya(), "el correo no se pudo armar: " + String(e?.message || e).slice(0, 150), f.id); }
   const r = await enviar(m, ENVIO), n = f.admision_intentos + 1;
   if (r.ok) cierraAdm.run("enviado", ya(), r.id, f.id);
   else if (!r.reintentar || n >= INTENTOS) cierraAdm.run("error", ya(), r.error, f.id);
@@ -301,6 +377,24 @@ export const servidor = createServer(async (req, res) => {
   const manda = (codigo, obj, extra = {}) => { res.writeHead(codigo, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...(CORS ? { "access-control-allow-origin": CORS, "access-control-allow-headers": "content-type" } : {}), ...extra }); res.end(JSON.stringify(obj)); };
   try {
     if (ruta === "/api/health") return manda(200, { ok: true });
+    const asis = ruta.match(/^\/asistencia\/([A-Za-z0-9_-]{20,40})$/);
+    if (asis || ruta.startsWith("/asistencia")) {                 // the attendance page: GET shows it (mail scanners open links, so a GET never changes anything), POST answers
+      const pag = (codigo, texto) => { res.writeHead(codigo, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "same-origin" }); res.end(texto); };
+      const f = asis ? porClave.get(asis[1]) : null, vale = f && !f.eliminado && f.estado === "aprobado" ? f : null;
+      const q = new URL(req.url, "http://x").searchParams;
+      if (req.method === "POST") {
+        const de = req.headers.origin || req.headers.referer; let propio = true; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
+        if (!propio) return pag(403, paginaAsistencia(vale, "No pudimos guardar tu respuesta desde ahí: vuelve a abrir el enlace del correo."));
+        if (frenaAsistencia(ipDe(req))) return pag(429, paginaAsistencia(vale, "Demasiados intentos. Prueba en unos minutos."));
+        let b; try { b = new URLSearchParams(await cuerpo(req)); } catch { return pag(400, paginaAsistencia(vale)); }
+        if (!vale) return pag(404, paginaAsistencia(null));
+        const r = b.get("r"), plazo = Date.parse(vale.confirmar_hasta), ahora = Date.now();
+        if (r === "si" && vale.asistencia === "" && ahora < plazo) { responde.run("confirmado", ya(), vale.id); console.log(`asistencia ${vale.id}: confirmó`); }
+        else if (r === "no" && ["", "confirmado", "vencido"].includes(vale.asistencia)) { responde.run("no_va", ya(), vale.id); console.log(`asistencia ${vale.id}: no va`); }
+        res.writeHead(303, { location: ruta, "cache-control": "no-store" }); return res.end();
+      }
+      return pag(vale ? 200 : 404, paginaAsistencia(vale, "", q.get("r") || ""));
+    }
     if (ruta === "/api/inscripciones") {
       if (req.method === "OPTIONS") return manda(204, {});
       if (req.method !== "POST") return manda(405, { error: "Método no permitido." }, { allow: "POST" });
@@ -332,14 +426,15 @@ export const servidor = createServer(async (req, res) => {
         const de = req.headers.origin || req.headers.referer; let propio = true; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
         if (!propio) return html(403, "Prohibido.");
         let f; try { f = new URLSearchParams(await cuerpo(req)); } catch { return va("/admin"); }
-        return va(ACCIONES[ruta](f, quien));
+        return va(await ACCIONES[ruta](f, quien));
       }
       const filas = todas.all();
-      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_fecha", "aviso_detalle", "aviso_intentos", "estado", "estado_fecha", "estado_por", "admision", "admision_fecha", "admision_detalle", "admision_intentos", "eliminado", "eliminado_por"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
+      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_fecha", "aviso_detalle", "aviso_intentos", "estado", "estado_fecha", "estado_por", "admision", "admision_fecha", "admision_detalle", "admision_intentos", "eliminado", "eliminado_por", "asistencia", "asistencia_fecha", "confirmar_hasta", "recordatorios"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
       const q = new URL(req.url, "http://x").searchParams;
       for (const [estado, d] of Object.entries(DECISION)) {
         if (ruta === d.lote) return html(200, paginaConfirma(sinCorreo(filas, estado), estado));
-        if (ruta === d.ver) return html(200, d.hacer({ nombre: (porId.get(+q.get("id")) || MUESTRA).nombre }, { sitio: "", responder: !!ENVIO.responder }).html);   // the email as it would go out: for one person with ?id=…, else with made-up data
+        if (ruta === d.ver) { const f = porId.get(+q.get("id")); return html(200, d.hacer({ nombre: (f || MUESTRA).nombre }, { sitio: "", responder: !!ENVIO.responder,   // with this person's link and deadline, or a made-up one
+          ...(estado === "aprobado" ? { confirmar: f && f.clave && f.confirmar_hasta ? { url: `${SITIO}/asistencia/${f.clave}`, hasta: legible(f.confirmar_hasta) } : { url: "#", hasta: legible(new Date(plazoDesde(Date.now())).toISOString()) } } : {}) }).html); }   // the email as it would go out: for one person with ?id=…, else with made-up data
       }
       if (ruta === "/admin/borrar") { const f = porId.get(+q.get("id")); return html(200, paginaBorrar(f && f.eliminado ? f : null)); }
       if (ruta !== "/admin") return va("/admin");
@@ -354,14 +449,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`inscripciones en :${servidor.address().port}, base ${DB_PATH}, ${db.prepare("SELECT count(*) n FROM admins").get().n} admins`);
     const d = await DISENO;                                     // said once at the start: whether emails go out, and if not, which variable is missing. Never the key.
     console.log(ENVIO.activo ? `correos encendidos: diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}, de ${ENVIO.de}, dominio ${ENVIO.dominio}${ENVIO.transporte === "smtp" ? ` por SMTP (${ENVIO.host}:${ENVIO.puerto})` : ""}${ENVIO.responder ? `, respuestas a ${ENVIO.responder}` : ""}${ENVIO.copia ? `, copia oculta a ${ENVIO.copia}` : ""}` : `correos apagados: falta ${ENVIO.faltan.join(", ")}. Las inscripciones se guardan igual.`);
-    const barre = () => barrer().then(() => barrerAdmision()).catch(e => console.error("barrido", e));
+    const barre = () => barrer().then(() => barrerAdmision()).then(() => barrerAsistencia()).catch(e => console.error("barrido", e));
     if (ENVIO.activo) { barre(); setInterval(barre, 30e3); }    // at the start for what a restart left pending, then every 30 s for the retries
   });
   else if (orden === "admin:create" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo || "")) console.log(`Admin listo: ${correo}\nContraseña: ${creaAdmin(correo, clave)}\nEntrar en https://poker.platan.us/admin`);
   else if (orden === "admin:list") for (const a of db.prepare("SELECT correo, creado FROM admins ORDER BY id").all()) console.log(a.correo, a.creado);
   else if (orden === "admin:delete" && correo) console.log(db.prepare("DELETE FROM admins WHERE correo = ?").run(correo).changes ? "Eliminado" : "No existía", correo);
   else if (orden === "correo:probar" && enviable(correo) && !clave) { const r = await enviar(await mensaje({ ...MUESTRA, correo }), ENVIO, { copia: false }), d = await DISENO; console.log(r.ok ? `Enviado a ${correo} con el diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
-  else if ((orden === "aprobado:probar" || orden === "rechazado:probar") && enviable(correo) && !clave) { const r = await enviar(mensajeDecision({ ...MUESTRA, correo, estado: orden.split(":")[0] }), ENVIO, { copia: false }); console.log(r.ok ? `Enviado a ${correo}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
+  else if ((orden === "aprobado:probar" || orden === "rechazado:probar") && enviable(correo) && !clave) { const r = await enviar(mensajeDecision({ ...MUESTRA, correo, estado: orden.split(":")[0], clave: "ejemplo-de-enlace-de-prueba", confirmar_hasta: new Date(plazoDesde(Date.now())).toISOString() }), ENVIO, { copia: false }); console.log(r.ok ? `Enviado a ${correo}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
   else if (orden === "correo:anteriores" && (!correo || correo === "enviar") && !clave) await anteriores(correo === "enviar");   // here `correo` is only the second word
   else console.log("Uso: node server.mjs admin:create <correo> [contraseña] | admin:list | admin:delete <correo> | correo:probar <destino> | correo:anteriores [enviar] | aprobado:probar <destino> | rechazado:probar <destino>");
 }
