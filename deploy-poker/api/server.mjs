@@ -1,5 +1,5 @@
 // Sign-ups for Platanus Poker Night. No dependencies: Node's own http, sqlite and fetch.
-// This file is the service; correo.mjs writes the confirmation email (the designs are in correos/) and envio.mjs posts it to Mailgun.
+// This file is the service; correo.mjs writes the confirmation email (the designs are in correos/) and envio.mjs hands it to Mailgun.
 //   POST /api/inscripciones   the form on the page (JSON). It answers first; the confirmation email goes out afterwards and its outcome is kept on the row.
 //   GET  /api/health          for the container health check
 //   GET  /admin, /admin.csv   the list, for signed-in admins
@@ -13,8 +13,9 @@
 //   node server.mjs correo:anteriores            counts the people who signed up while no email was going out (rows marked `anterior`); sends nothing
 //   node server.mjs correo:anteriores enviar     sends it to them, one per address. Nothing else ever writes to them: not the start, not the retries.
 // Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
-//      MAILGUN_API_KEY, MAILGUN_DOMAIN, MAIL_FROM (without any of the three no email is sent and the rest works the same),
-//      MAILGUN_BASE_URL (https://api.mailgun.net), MAIL_REPLY_TO (optional), CORREO_DISENO (hoja | noche | texto; default hoja).
+//      MAILGUN_SMTP_USER, MAILGUN_SMTP_PASS, MAIL_FROM (the way hack and forum send; without any of the three no email is sent and the rest
+//      works the same), MAILGUN_SMTP_HOST, MAILGUN_SMTP_PORT, MAILGUN_SMTP_SECURE, or the HTTP API's MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_BASE_URL
+//      (see envio.mjs), MAIL_REPLY_TO and MAIL_BCC (optional), CORREO_DISENO (noche | hoja | texto; default noche).
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -223,14 +224,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!orden) servidor.listen(PORT, async () => {
     console.log(`inscripciones en :${servidor.address().port}, base ${DB_PATH}, ${db.prepare("SELECT count(*) n FROM admins").get().n} admins`);
     const d = await DISENO;                                     // said once at the start: whether emails go out, and if not, which variable is missing. Never the key.
-    console.log(ENVIO.activo ? `correos encendidos: diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}, de ${ENVIO.de}, dominio ${ENVIO.dominio}${ENVIO.responder ? `, respuestas a ${ENVIO.responder}` : ""}` : `correos apagados: falta ${ENVIO.faltan.join(", ")}. Las inscripciones se guardan igual.`);
+    console.log(ENVIO.activo ? `correos encendidos: diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}, de ${ENVIO.de}, dominio ${ENVIO.dominio}${ENVIO.transporte === "smtp" ? ` por SMTP (${ENVIO.host}:${ENVIO.puerto})` : ""}${ENVIO.responder ? `, respuestas a ${ENVIO.responder}` : ""}${ENVIO.copia ? `, copia oculta a ${ENVIO.copia}` : ""}` : `correos apagados: falta ${ENVIO.faltan.join(", ")}. Las inscripciones se guardan igual.`);
     const barre = () => barrer().catch(e => console.error("barrido", e));
     if (ENVIO.activo) { barre(); setInterval(barre, 30e3); }    // at the start for what a restart left pending, then every 30 s for the retries
   });
   else if (orden === "admin:create" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo || "")) console.log(`Admin listo: ${correo}\nContraseña: ${creaAdmin(correo, clave)}\nEntrar en https://poker.platan.us/admin`);
   else if (orden === "admin:list") for (const a of db.prepare("SELECT correo, creado FROM admins ORDER BY id").all()) console.log(a.correo, a.creado);
   else if (orden === "admin:delete" && correo) console.log(db.prepare("DELETE FROM admins WHERE correo = ?").run(correo).changes ? "Eliminado" : "No existía", correo);
-  else if (orden === "correo:probar" && enviable(correo) && !clave) { const r = await enviar(await mensaje({ ...MUESTRA, correo }), ENVIO), d = await DISENO; console.log(r.ok ? `Enviado a ${correo} con el diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
+  else if (orden === "correo:probar" && enviable(correo) && !clave) { const r = await enviar(await mensaje({ ...MUESTRA, correo }), ENVIO, { copia: false }), d = await DISENO; console.log(r.ok ? `Enviado a ${correo} con el diseño ${d.diseno}${d.motivo ? ` (${d.motivo})` : ""}: ${r.id}` : `No se envió: ${r.error}`); if (!r.ok) process.exitCode = 1; }
   else if (orden === "correo:anteriores" && (!correo || correo === "enviar") && !clave) await anteriores(correo === "enviar");   // here `correo` is only the second word
   else console.log("Uso: node server.mjs admin:create <correo> [contraseña] | admin:list | admin:delete <correo> | correo:probar <destino> | correo:anteriores [enviar]");
 }

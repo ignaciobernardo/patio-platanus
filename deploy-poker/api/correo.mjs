@@ -1,7 +1,7 @@
 // The email a person gets when they sign up. The designs live in ./correos/<diseño>.mjs and each one exports
 //   nombre                                                    its human name
 //   correoRegistro(datos, { sitio, responder }) → { asunto, texto, html }
-// CORREO_DISENO picks one: hoja | noche | texto (default hoja). `texto` is the plain one written in this file, and it is also what goes out
+// CORREO_DISENO picks one: noche | hoja | texto (default noche). `texto` is the plain one written in this file, and it is also what goes out
 // when the chosen design is missing or throws: a broken template must not cost anyone their confirmation.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -34,7 +34,7 @@ export const seguro = (correoRegistro, diseno = "?") => (datos, opciones) => {
 };
 
 // → { diseno, nombre, correoRegistro, motivo }. Never throws; `motivo` says why the plain one took the place of the design that was asked for.
-export async function cargaDiseno(pedido = String(process.env.CORREO_DISENO || "hoja").trim()) {
+export async function cargaDiseno(pedido = String(process.env.CORREO_DISENO || "noche").trim()) {
   const plano = motivo => ({ diseno: "texto", nombre: "Texto simple", correoRegistro: correoTexto, motivo });
   if (pedido === "texto") return plano("");
   try {
