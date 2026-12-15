@@ -8,12 +8,13 @@
 //     recordatorio     true for the reminders: the same email, headed as a reminder
 import { pagina, fila, cierre, esc, limpio, HECHOS, AMARILLO, TENUE, FUENTE, FONDO } from "./correos/noche.mjs";
 export const nombre = "Las cartas";
-const ASUNTO = "Tienes un puesto en el Poker Night", ASUNTO_RECUERDO = "Confirma tu puesto en el Poker Night";
+// The subject says what to do: with the attendance link it asks to confirm (the user found "Tienes un puesto" alone confusing).
+const ASUNTO = "Confirma tu puesto en el Poker Night", ASUNTO_RECUERDO = "Recordatorio: confirma tu puesto en el Poker Night", ASUNTO_SIN_ENLACE = "Tienes un puesto en el Poker Night";
 export const BUYIN = "El buy-in es de $25.000 y se paga al llegar. Durante la noche puedes hacer una recompra de $25.000 si quieres.";
 
 export function correoAprobado(datos, { sitio = "https://poker.platan.us", responder = false, confirmar = null, recordatorio = false } = {}) {
   const raiz = esc(String(sitio || "").replace(/\/+$/, "")), primer = limpio(datos?.nombre).split(" ")[0], saludo = primer ? `Hola ${primer}:` : "Hola:";
-  const asunto = recordatorio ? ASUNTO_RECUERDO : ASUNTO;
+  const asunto = recordatorio ? ASUNTO_RECUERDO : confirmar ? ASUNTO : ASUNTO_SIN_ENLACE;
   const titulo = recordatorio ? "Todavía no confirmas tu puesto en el Platanus Poker Night 2026." : "Tienes un puesto en el Platanus Poker Night 2026.";
   const intro = recordatorio ? "Te guardamos un lugar en una de las mesas, pero necesitamos saber si vienes." : "Revisamos tu postulación y te guardamos un lugar en una de las mesas.";
   const plazo = confirmar ? `Para guardar tu puesto, confírmanos que vienes antes del ${confirmar.hasta}. Si no confirmas, se lo daremos a otra persona.` : "";

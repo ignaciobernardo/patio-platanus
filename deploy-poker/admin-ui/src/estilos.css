@@ -1,0 +1,155 @@
+@import "./beautifui/foundation.css";
+@import "./beautifui/records-table.css";
+
+/* Admin de las inscripciones del poker. Tokens y tabla de Beautiful UI (ver beautifui/LICENSE.md);
+   lo de abajo viene de psicologos y amigos. */
+
+:root {
+  --font-inter: "Inter";
+  --font-mono-face: "JetBrains Mono";
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+.ventana {
+  border-radius: var(--radius-window);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.records-row {
+  cursor: default;
+}
+
+/* sin casillas para marcar filas: el número de la fila se queda al pasar el mouse */
+.records-row:hover .records-rownum {
+  display: inline-flex;
+}
+
+/* el tinte va sobre la superficie: accent-tint es translúcido y la columna fija
+   del nombre tiene que tapar lo que pasa por debajo al correr la tabla */
+.records-row.is-focus > .records-cell {
+  background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--surface);
+}
+
+.records-row.is-focus > .records-sticky-cell {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.records-ficha {
+  margin-left: -8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.records-ficha:hover {
+  background: var(--accent-tint);
+}
+
+/* vistas al pie de cada tabla */
+.vistas {
+  display: flex;
+  height: 40px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 0 8px;
+  border-top: 1px solid var(--line);
+  scrollbar-width: none;
+}
+
+.vista {
+  display: inline-flex;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: var(--radius-control);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.vista:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.vista.is-active {
+  background: var(--hover-2);
+  color: var(--ink);
+}
+
+.vista .n {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll-fino {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.tecla {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--hover-2);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* campos de las fichas: sin borde, se notan al pasar el mouse */
+.campo {
+  width: 100%;
+  border-radius: var(--radius-control);
+  background: transparent;
+  padding: 5px 8px;
+  margin: 0 -8px;
+  color: var(--ink);
+  outline: none;
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.campo:hover {
+  background: var(--hover);
+}
+
+.campo:focus {
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.campo::placeholder {
+  color: var(--ink-3);
+}
+
+textarea.campo {
+  resize: none;
+  field-sizing: content;
+  min-height: 2.6em;
+  line-height: 1.55;
+}

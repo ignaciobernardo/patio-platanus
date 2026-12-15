@@ -5,3 +5,4 @@ scripts
 api/data
 api/.env.local
 api/*.test.mjs
+admin-ui

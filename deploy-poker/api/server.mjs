@@ -2,7 +2,9 @@
 // This file is the service; correo.mjs writes the confirmation email (the designs are in correos/) and envio.mjs hands it to Mailgun.
 //   POST /api/inscripciones   the form on the page (JSON). It answers first; the confirmation email goes out afterwards and its outcome is kept on the row.
 //   GET  /api/health          for the container health check
-//   GET  /admin, /admin.csv   the list, for signed-in admins
+//   GET  /admin               the admin (a React app on Beautiful UI, built from ../admin-ui into admin-app/), for signed-in admins.
+//                             It reads GET /admin/api/datos and acts through POST /admin/api/accion, the same actions as the forms below.
+//   GET  /admin/simple, /admin.csv   the plain list without JavaScript (the earlier admin, kept as a fallback), and the CSV
 //   GET|POST /admin/login, POST /admin/logout   email + password, the way forum.platan.us/admin does it:
 //                             scrypt password hashes, sessions in the database, an HttpOnly cookie holding a token whose hash is stored.
 // Admins are made from the command line (inside the container: docker exec poker-api node server.mjs admin:create correo@platan.us):
@@ -25,8 +27,9 @@
 //      (see envio.mjs), MAIL_REPLY_TO and MAIL_BCC (optional), CORREO_DISENO (noche | hoja | texto; default noche).
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, readFileSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { timingSafeEqual, scryptSync, randomBytes, createHash } from "node:crypto";
 import { cargaDiseno, MUESTRA } from "./correo.mjs";
 import { configuracion, enviar, enviable } from "./envio.mjs";
@@ -139,7 +142,20 @@ button{height:48px;padding:0 20px;border:0;border-radius:10px;background:#FFEC40
 .aviso{margin:0 0 22px;padding:12px 16px;border-radius:10px;background:#1c1c1c;color:#fff}.aviso.mal{color:#ff8a7a}.lote{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:-6px 0 24px}.lote form{margin:0}
 .quieto{height:32px;padding:0;background:none;color:#8a8a8a;font-size:13px;font-weight:400;text-decoration:underline}.quieto:hover{background:none;color:#fff}
 details.eliminados{margin-top:40px}details.eliminados summary{cursor:pointer;font-weight:700;color:#b9b9b9}details.eliminados table{margin-top:14px}.confirma{max-width:640px}.confirma .marca{margin-bottom:22px}.confirma ul{margin:18px 0 26px;padding-left:20px;color:#d8d8d8}.confirma .acciones{gap:12px}</style>${cuerpoHtml}</html>`;
-const paginaEntrar = (error = "", correo = "") => hoja("Entrar · Poker Night", `<main class="entrar"><form method="post" action="/admin/login">
+// The built admin (npm run build in ../admin-ui): its page, its files, and the sign-in page's stylesheet. Without it /admin is the plain list.
+const APP = join(dirname(fileURLToPath(import.meta.url)), "admin-app");
+const appPagina = existsSync(join(APP, "index.html")) ? readFileSync(join(APP, "index.html"), "utf8") : null;
+const entradaCss = (() => { try { return JSON.parse(readFileSync(join(APP, ".vite", "manifest.json"), "utf8"))["src/entrada.css"]?.file || null; } catch { return null; } })();
+const TIPOS = { js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8" };
+const TEMA = `<script>(function(){var t=localStorage.getItem("poker-tema");if(t?t==="oscuro":matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.classList.add("dark")})()</script>`;
+const paginaEntrar = (error = "", correo = "") => entradaCss ? `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Entrar · Poker Night</title><link rel="icon" href="/favicon.svg">${TEMA}
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="/admin/app/${entradaCss}">
+<main class="entrada"><form method="post" action="/admin/login" class="entrada-caja"><div class="entrada-marca"><img src="/favicon.svg" width="24" height="24" alt="">Poker Night</div>
+<h1>Inscripciones</h1><p${error ? ' class="entrada-error" role="alert"' : ' class="entrada-nota"'}>${error ? esc(error) : "Entra con tu correo de admin."}</p>
+<label>Correo<input name="correo" type="email" autocomplete="username" required autofocus value="${esc(correo)}" class="entrada-campo"></label>
+<label>Contraseña<input name="clave" type="password" autocomplete="current-password" required class="entrada-campo"></label>
+<button type="submit" class="entrada-boton">Entrar</button></form></main></html>` : paginaEntrarSimple(error, correo);
+const paginaEntrarSimple = (error = "", correo = "") => hoja("Entrar · Poker Night", `<main class="entrar"><form method="post" action="/admin/login">
 <div class="marca">${MARCA}</div><h1>Inscripciones Poker Night</h1><p${error ? ' class="error" role="alert"' : ""}>${error ? esc(error) : "Entra con tu correo de admin."}</p>
 <label>Correo<input name="correo" type="email" autocomplete="username" required autofocus value="${esc(correo)}"></label>
 <label>Contraseña<input name="clave" type="password" autocomplete="current-password" required></label>
@@ -186,13 +202,14 @@ function admisionCelda(f) {
 const paginaConfirma = (faltan, estado) => { const d = DECISION[estado]; return hoja(`Enviar el ${d.correo} · Poker Night`, `<main class="panel confirma"><div class="marca">${MARCA}</div>
 <h1>Enviar el ${d.correo}</h1>${faltan.length ? `<p>Le llega a ${faltan.length === 1 ? "esta persona" : `estas ${faltan.length} personas`}, una vez a cada una${ENVIO.copia ? `, con copia oculta a ${esc(ENVIO.copia)}` : ""}:</p>
 <ul>${faltan.map(f => `<li>${esc(f.nombre)} · ${esc(f.correo)}</li>`).join("")}</ul>
-<div class="acciones"><form method="post" action="${d.lote}">${faltan.map(f => `<input type="hidden" name="id" value="${f.id}">`).join("")}<button type="submit">Enviar a ${faltan.length} ${faltan.length === 1 ? "persona" : "personas"}</button></form><a href="/admin" style="align-self:center">Volver sin enviar</a></div>`
-  : `<p>${d.vacio}</p><p><a href="/admin">Volver</a></p>`}</main>`); };
+<div class="acciones"><form method="post" action="${d.lote}">${faltan.map(f => `<input type="hidden" name="id" value="${f.id}">`).join("")}<button type="submit">Enviar a ${faltan.length} ${faltan.length === 1 ? "persona" : "personas"}</button></form><a href="${LISTA}" style="align-self:center">Volver sin enviar</a></div>`
+  : `<p>${d.vacio}</p><p><a href="${LISTA}">Volver</a></p>`}</main>`); };
 const paginaBorrar = f => hoja("Borrar · Poker Night", `<main class="panel confirma"><div class="marca">${MARCA}</div>
 ${f ? `<h1>Borrar para siempre el registro de ${esc(f.nombre)}</h1><p>${esc(f.correo)}. Se borra todo lo que escribió en la hoja y no se puede deshacer.</p>
-<div class="acciones" style="margin-top:26px"><form method="post" action="/admin/borrar"><input type="hidden" name="id" value="${f.id}"><button type="submit">Borrar para siempre</button></form><a href="/admin" style="align-self:center">Volver sin borrar</a></div>`
-  : `<h1>Ese registro no está entre los eliminados</h1><p>Solo se borra para siempre lo que antes se eliminó.</p><p><a href="/admin">Volver</a></p>`}</main>`);
-const ahoraEs = ruta => `/admin?${new URLSearchParams(ruta)}`;
+<div class="acciones" style="margin-top:26px"><form method="post" action="/admin/borrar"><input type="hidden" name="id" value="${f.id}"><button type="submit">Borrar para siempre</button></form><a href="${LISTA}" style="align-self:center">Volver sin borrar</a></div>`
+  : `<h1>Ese registro no está entre los eliminados</h1><p>Solo se borra para siempre lo que antes se eliminó.</p><p><a href="${LISTA}">Volver</a></p>`}</main>`);
+const LISTA = "/admin/simple";                                 // the plain list: where its forms come back to
+const ahoraEs = ruta => `${LISTA}?${new URLSearchParams(ruta)}`;
 const porId = db.prepare("SELECT * FROM inscripciones WHERE id = ?");
 const decide = db.prepare("UPDATE inscripciones SET estado = ?, estado_fecha = ?, estado_por = ? WHERE id = ? AND estado = '' AND eliminado = ''");
 const desaprueba = db.prepare("UPDATE inscripciones SET estado = '', estado_fecha = ?, estado_por = ?, admision = '', admision_fecha = '', admision_detalle = '', admision_intentos = 0 WHERE id = ? AND estado IN ('aprobado', 'rechazado') AND admision IN ('', 'error') AND eliminado = ''");
@@ -287,10 +304,15 @@ const ACCIONES = {                                             // POST /admin/<a
   "/admin/pedir-confirmacion": async f => ahoraEs({ m: await pideConfirmacion(+f.get("id")), id: +f.get("id") }),
   "/admin/borrar": f => { const g = porId.get(+f.get("id")), ok = borra.run(+f.get("id")).changes; if (ok) console.log(`borrado ${g.id} (eliminado el ${g.eliminado})`); return ahoraEs({ m: ok ? "borrado" : "nada" }); },
 };
+const VISIBLES = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_detalle", "estado", "estado_fecha", "estado_por",
+  "admision", "admision_fecha", "admision_detalle", "eliminado", "eliminado_por", "asistencia", "asistencia_fecha", "confirmar_hasta", "recordatorios"];
+const datosAdmin = quien => ({ yo: quien.correo, puestos: PUESTOS, correos: !!ENVIO.activo,
+  filas: todas.all().map(f => ({ ...Object.fromEntries(VISIBLES.map(c => [c, f[c] ?? ""])), enlace: !!f.clave })) });   // `clave` never leaves: whoever has it answers for the person
+const UNA = new Set(["aprobar", "rechazar", "desaprobar", "enviar-aprobado", "enviar-rechazado", "eliminar", "restaurar", "borrar", "pedir-confirmacion"]), VARIAS = new Set(["enviar-aprobados", "enviar-rechazados"]);
 function avisoDe(q) {                                         // the message after an action: fixed words, and the person's name read from the database
   const m = q.get("m"), f = q.get("id") ? porId.get(+q.get("id")) : null, n = +q.get("n") || 0, quien = f ? f.nombre : "esa persona", d = f && DECISION[f.estado];
   return { aprobado: { texto: `Aprobaste a ${quien}. El correo de aprobado no sale hasta que lo envíes.` }, rechazado: { texto: `Marcaste que ${quien} no quedó. El correo no sale hasta que lo envíes.` },
-    desaprobado: { texto: `${quien} vuelve a inscrito.` }, encolado: { texto: `Enviando el ${d ? d.correo : "correo"} a ${quien}.` },
+    desaprobado: { texto: `${quien} vuelve a quedar por revisar.` }, encolado: { texto: `Enviando el ${d ? d.correo : "correo"} a ${quien}.` },
     todos: { texto: n ? `Enviando el correo a ${n} ${n === 1 ? "persona" : "personas"}.` : "No había a quién enviarle.", mal: !n },
     repetido: { texto: `${f ? f.correo : "Esa dirección"} ya recibió un correo de admisión desde otra inscripción: no se envió otro.`, mal: true },
     eliminado: { texto: `Eliminaste el registro de ${quien}. Queda abajo, en Eliminados, por si hay que restaurarlo.` }, restaurado: { texto: `${quien} vuelve a la lista.` },
@@ -412,6 +434,11 @@ export const servidor = createServer(async (req, res) => {
     if (ruta === "/admin" || ruta.startsWith("/admin/") || ruta === "/admin.csv") {
       const html = (codigo, texto, extra = {}) => { res.writeHead(codigo, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-frame-options": "DENY", "referrer-policy": "same-origin", ...extra }); res.end(texto); };   // same-origin: the admin's own forms carry their Origin, nothing leaves for other sites
       const va = (a, extra = {}) => { res.writeHead(303, { location: a, "cache-control": "no-store", ...extra }); res.end(); };
+      const app = ruta.match(/^\/admin\/app\/(assets\/[\w-]+\.(js|css))$/);
+      if (app) {                                                 // the built app's files: no data in them, and the sign-in page needs its stylesheet
+        let b; try { b = readFileSync(join(APP, app[1])); } catch { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); return res.end("No existe."); }
+        res.writeHead(200, { "content-type": TIPOS[app[2]], "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" }); return res.end(b);
+      }
       if (ruta === "/admin/login" && req.method === "GET") return admin(req) ? va("/admin") : html(200, paginaEntrar());
       if (ruta === "/admin/login" && req.method === "POST") {
         if (frenaEntrada(ipDe(req))) return html(429, paginaEntrar("Demasiados intentos. Espera unos minutos."));
@@ -421,7 +448,24 @@ export const servidor = createServer(async (req, res) => {
         return va("/admin", { "set-cookie": pon(token, DIAS * 86400) });
       }
       if (ruta === "/admin/logout" && req.method === "POST") { const t = galleta(req); if (t) db.prepare("DELETE FROM sesiones WHERE token = ?").run(sha(t)); return va("/admin/login", { "set-cookie": pon("", 0) }); }
-      const quien = admin(req); if (!quien) return va("/admin/login");
+      const json = (codigo, obj) => { res.writeHead(codigo, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" }); res.end(JSON.stringify(obj)); };
+      const quien = admin(req);
+      if (ruta.startsWith("/admin/api/")) {                      // the app's two calls. Signed out: a 401 it turns into the sign-in page
+        if (!quien) return json(401, { error: "Tu sesión terminó." });
+        if (ruta === "/admin/api/datos" && req.method === "GET") return json(200, datosAdmin(quien));
+        if (ruta === "/admin/api/accion" && req.method === "POST") {
+          const de = req.headers.origin || req.headers.referer; let propio = !!de; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
+          if (!propio) return json(403, { error: "Prohibido." });   // fetch always says where it comes from; JSON from another site would need a preflight too
+          if (!/^application\/json/.test(req.headers["content-type"] || "")) return json(415, { error: "Se espera JSON." });
+          let b; try { b = JSON.parse(await cuerpo(req)); } catch { return json(400, { error: "Datos inválidos." }); }
+          const accion = String(b?.accion || ""), ids = Array.isArray(b?.ids) ? b.ids.map(Number).filter(n => Number.isSafeInteger(n) && n > 0).slice(0, 1000) : [];
+          if (!(UNA.has(accion) ? ids.length === 1 : VARIAS.has(accion))) return json(400, { error: "Esa acción no existe." });
+          const destino = await ACCIONES["/admin/" + accion](new URLSearchParams(ids.map(i => ["id", String(i)])), quien);   // the forms' own code, and its message
+          return json(200, { aviso: avisoDe(new URL(destino, "http://x").searchParams), datos: datosAdmin(quien) });
+        }
+        return json(404, { error: "No existe." });
+      }
+      if (!quien) return va("/admin/login");
       if (req.method === "POST" && ACCIONES[ruta]) {            // a button of the admin: only from a page of this same site (the cookie is SameSite=Lax too)
         const de = req.headers.origin || req.headers.referer; let propio = true; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
         if (!propio) return html(403, "Prohibido.");
@@ -437,7 +481,8 @@ export const servidor = createServer(async (req, res) => {
           ...(estado === "aprobado" ? { confirmar: f && f.clave && f.confirmar_hasta ? { url: `${SITIO}/asistencia/${f.clave}`, hasta: legible(f.confirmar_hasta) } : { url: "#", hasta: legible(new Date(plazoDesde(Date.now())).toISOString()) } } : {}) }).html); }   // the email as it would go out: for one person with ?id=…, else with made-up data
       }
       if (ruta === "/admin/borrar") { const f = porId.get(+q.get("id")); return html(200, paginaBorrar(f && f.eliminado ? f : null)); }
-      if (ruta !== "/admin") return va("/admin");
+      if (ruta === "/admin" && appPagina) return html(200, appPagina);
+      if (ruta !== LISTA && ruta !== "/admin") return va("/admin");
       return html(200, paginaLista(quien, filas, avisoDe(new URL(req.url, "http://x").searchParams)));
     }
     manda(404, { error: "No existe." });

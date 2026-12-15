@@ -1,0 +1,20 @@
+{
+  "index.html": {
+    "file": "assets/app-Lwc6cRxP.js",
+    "name": "app",
+    "src": "index.html",
+    "isEntry": true,
+    "css": [
+      "assets/app-Drt8CmOG.css"
+    ]
+  },
+  "src/entrada.css": {
+    "file": "assets/entrada-BzHHcBLV.css",
+    "src": "src/entrada.css",
+    "isEntry": true,
+    "name": "entrada",
+    "names": [
+      "entrada.css"
+    ]
+  }
+}
