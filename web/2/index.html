@@ -69,6 +69,10 @@
   .sound { padding: 0; width: 50px; min-width: 0; flex: none; display: grid; place-items: center; }
   @media (max-height: 480px) and (orientation: landscape) { body.form .bar { justify-content: flex-end; bottom: 14px; } body.form .bar .plain:not(.sound) { min-width: 104px; } }
   @media (max-width: 480px) { .bar { gap: 8px; } .bar .btn, .bar .plain:not(.sound) { min-width: 0; flex: 1 1 0; padding: 0 12px; } }
+  /* the countdown to Thursday 12:00, inside the sign-up button; on a phone it goes under the word, smaller */
+  #form .cuenta { margin-left: 10px; font-variant-numeric: tabular-nums; opacity: .62; }
+  #form .cuenta:empty { display: none; }
+  @media (max-width: 480px) { #form:has(.cuenta:not(:empty)) { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; } #form .cuenta { margin: 1px 0 0; font-size: 13px; } }
   .sound .no, .sound.off .si { display: none; }
   .sound.off .no { display: inline; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -106,7 +110,7 @@
 <nav class="bar">
   <button class="btn" id="go">Acercarme a la mesa</button>
   <button class="plain" id="back" hidden>Volver</button>
-  <button class="btn" id="form" hidden>Inscribirme</button>
+  <button class="btn" id="form" hidden><span>Inscribirme</span><span class="cuenta" id="cuenta" aria-hidden="true"></span></button>
   <button class="plain sound" id="sound" aria-label="Silenciar la música">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="currentColor" />
@@ -129,6 +133,7 @@ const TEXTO = {
   info3: "Buy-in $25.000, recompra de $25.000.",
   info4: "Ven en Uber. Platanus HQ; también hay estacionamiento en la calle.",
   info5: "Pizza y whisky. Chelas, sin alcohol, bebidas y música.",
+  info6: "Todo el pozo se reparte entre el primero, el segundo y el tercero.",
 };
 const CW = 358, CH = 500;                                    // the card element's own size; the transform does the rest
 let FW = 0, FH = 0;
@@ -360,6 +365,18 @@ const suena = () => { if (wanted && song.paused) song.play().catch(() => {}); };
 sound.addEventListener("click", e => { e.stopPropagation(); wanted = !wanted; wanted ? suena() : song.pause(); pinta(); });
 for (const ev of ["pointerdown", "keydown", "touchend"]) addEventListener(ev, e => { if (!sound.contains(e.target)) suena(); });
 pinta(); suena();
+// the countdown on "Inscribirme", to Thursday 17 at 12:00 in Santiago. At zero the button goes back to its word alone.
+const HASTA = Date.parse("2026-12-17T12:00:00-03:00"), cuenta = document.getElementById("cuenta");
+const dos = n => String(n).padStart(2, "0");
+function cuentaAtras() {
+  const s = Math.floor((HASTA - Date.now()) / 1000);
+  if (s <= 0) { cuenta.textContent = ""; form.removeAttribute("aria-label"); return false; }
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  cuenta.textContent = `${dos(h)}:${dos(m)}:${dos(s % 60)}`;
+  form.setAttribute("aria-label", `Inscribirme. Quedan ${h} ${h === 1 ? "hora" : "horas"} y ${m} ${m === 1 ? "minuto" : "minutos"}, hasta el jueves a las 12:00`);
+  return true;
+}
+if (cuentaAtras()) { const tic = () => { if (cuentaAtras()) setTimeout(tic, 1000 - Date.now() % 1000 + 5); }; setTimeout(tic, 1000 - Date.now() % 1000 + 5); }   // on the second, so it never skips one
 go.addEventListener("click", () => set(1));
 back.addEventListener("click", () => set(0));
 form.addEventListener("click", () => set(2));

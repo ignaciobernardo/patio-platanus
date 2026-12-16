@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."; D=deploy-poker/site; mkdir -p "$D"
 cp web/base.css web/fx.js web/fin.js web/logo.svg web/fadeout.m4a web/calm.jpg web/calm.mp4 web/calm.webm web/ficha.json web/info_cards.json web/info_cards_v.json \
-   web/mesa.jpg web/mesa[1-5].jpg web/mesa_v.jpg web/mesa_v[1-5].jpg web/carta[1-5].jpg web/hoja_v4.jpg web/hoja2.json "$D/"
+   web/mesa.jpg web/mesa[1-6].jpg web/mesa_v.jpg web/mesa_v[1-6].jpg web/carta[1-6].jpg web/hoja_v4.jpg web/hoja2.json "$D/"
 # the ending the sheet plays once signed: only the one the page is set to (const FIN = ... : N in web/2/index.html)
 FIN=$(sed -n 's/^const FIN = .* : \([1-5]\);.*/\1/p' web/2/index.html); test -n "$FIN"; mkdir -p "$D/fin"; rm -f "$D"/fin/*; cp web/fin/fin$FIN.json web/fin/fin${FIN}_cuadros.bin web/fin/fin${FIN}_pista.bin web/fin/fin$FIN.jpg "$D/fin/"; echo "final de la hoja: $FIN"
 python3 - <<'P'

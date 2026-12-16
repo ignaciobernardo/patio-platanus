@@ -502,11 +502,13 @@ def deal(face, f0, f1, target, k):
         ob.location = loc; ob.rotation_euler = rot
         ob.keyframe_insert("location", frame=f); ob.keyframe_insert("rotation_euler", frame=f)
     if face: board_cards.append((face, ob))
-slot = lambda i: ((i - 2) * 0.072, 0.03)
+SEP = arg("--sep", 0.07, 1, float)                           # six cards in the row since 2026-12-16 (the pot card); five were 0.072 apart
+slot = lambda i: ((i - 2.5) * SEP, 0.03)
 deal(None, 10, 18, BURN, 0)
 for i in range(3): deal(f"info{i + 1}", 22 + 5 * i, 31 + 5 * i, slot(i), 1 + i)
 deal(None, 56, 64, (BURN[0] + 0.006, BURN[1] - 0.004), 4); deal("info4", 68, 78, slot(3), 5)
 deal(None, 92, 100, (BURN[0] - 0.004, BURN[1] + 0.005), 6); deal("info5", 104, 114, slot(4), 7)
+deal("info6", 116, 124, slot(5), 8)                           # the pot card: all of it goes to 1st, 2nd and 3rd
 scene.frame_start = 1; scene.frame_end = DEAL_END; scene.frame_set(DEAL_END)
 HIDE = arg("--hide", "", 1, str)                              # a still without one card: the page shows it while that card is "in your hand"
 for face, ob in board_cards:
@@ -904,6 +906,16 @@ if ANIM:
         cam.location = p0 + SWAY * (right * (0.045 * math.sin(th)) + Vector((0, 0.03 * (1 - math.cos(th)) / 2, 0.012 * math.sin(2 * th))))
         cam.rotation_euler = (Vector(look) - cam.location).to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = fp; bpy.ops.render.render(write_still=True); print("WROTE", fp, flush=True)
+elif "--todas" in argv:                                        # every still of the card table in one go (the scene is built once): all cards, then each one missing
+    scene.render.use_persistent_data = True
+    for c in ["none"] + [face for face, ob in board_cards]:
+        png = os.path.join(ROOT, "renders", f"{NAME}_{c}.png")
+        if os.path.exists(png): continue
+        for face, ob in board_cards: ob.hide_render = face == c
+        scene.render.image_settings.file_format = "OPEN_EXR"; scene.render.image_settings.color_depth = "16"
+        scene.render.filepath = os.path.join(ROOT, "renders", f"{NAME}_{c}.exr"); bpy.ops.render.render(write_still=True)
+        scene.render.image_settings.file_format = "PNG"; scene.render.image_settings.color_depth = "8"
+        bpy.data.images["Render Result"].save_render(png); print("WROTE", png, flush=True)
 elif "--norender" not in argv:
     bpy.ops.render.render(write_still=True)
     scene.render.image_settings.file_format = "PNG"; scene.render.image_settings.color_depth = "8"
