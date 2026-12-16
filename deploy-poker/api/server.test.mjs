@@ -16,9 +16,13 @@ import { inspect } from "node:util";
 //   lento…     held until the test lets it go         cuelga…  never answered      anyone else  accepted, with an id
 const pedidos = [], retenidos = [];
 const mailgun = createServer(async (req, res) => {
-  let cuerpo = ""; for await (const c of req) cuerpo += c;
-  const campos = Object.fromEntries(new URLSearchParams(cuerpo)), para = campos.to || "", antes = pedidos.filter(p => p.campos.to === para).length;
-  const p = { metodo: req.method, ruta: req.url, auth: req.headers.authorization, tipo: req.headers["content-type"], campos, id: "" }; pedidos.push(p);
+  const trozos = []; for await (const c of req) trozos.push(c);
+  const crudo = Buffer.concat(trozos), tipo = req.headers["content-type"] || "", campos = {}, adjuntos = [];
+  if (/^multipart\/form-data/.test(tipo)) {                    // a message with files: the fields, and each file with its name, type and text
+    for (const [k, v] of await new Response(crudo, { headers: { "content-type": tipo } }).formData()) typeof v === "string" ? campos[k] = v.replace(/\r\n/g, "\n") : adjuntos.push({ campo: k, nombre: v.name, tipo: v.type, texto: await v.text() });
+  } else Object.assign(campos, Object.fromEntries(new URLSearchParams(crudo.toString())));
+  const para = campos.to || "", antes = pedidos.filter(p => p.campos.to === para).length;
+  const p = { metodo: req.method, ruta: req.url, auth: req.headers.authorization, tipo, campos, adjuntos, id: "" }; pedidos.push(p);
   const di = (codigo, obj) => { res.writeHead(codigo, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
   if (para.startsWith("cuelga")) return;
   if (para.startsWith("lento")) await new Promise(r => retenidos.push(r));
@@ -345,7 +349,7 @@ test("una base de antes de los correos: sus filas quedan anterior y solo el coma
     assert.equal(o.codigo, 0); assert.equal(o.salida, `Enviado a destino@ejemplo.com con el diseño texto: ${hacia("destino@ejemplo.com")[0].id}\n`);
     assert.equal(hacia("destino@ejemplo.com").length, 1); assert.equal(hacia("destino@ejemplo.com")[0].campos.text, TEXTO("Ana", true));
     assert.equal(mira(archivo).length, 9);
-    for (const mal of [["correo:probar"], ["correo:probar", "sin-arroba"], ["correo:anteriores", "todos"]]) assert.match((await orden(mal, env)).salida, /^Uso: node server\.mjs admin:create .* \| correo:probar <destino> \| correo:anteriores \[enviar\] \| aprobado:probar <destino> \| rechazado:probar <destino>\n$/);
+    for (const mal of [["correo:probar"], ["correo:probar", "sin-arroba"], ["correo:anteriores", "todos"]]) assert.match((await orden(mal, env)).salida, /^Uso: node server\.mjs admin:create .* \| correo:probar <destino> \| correo:anteriores \[enviar\] \| aprobado:probar <destino> \| rechazado:probar <destino> \| calendario:confirmados \[enviar\] \| calendario:probar <destino>\n$/);
     assert.equal(pedidos.length, n + 5);                        // vieja1, vieja3, the failing one twice, the test email
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -592,4 +596,30 @@ test("el admin nuevo: su página y sus archivos, y una API con las mismas reglas
   assert.ok(!texto.includes(claveDe(aprobados("vale@ejemplo.com")[0].campos.text)));       // the person's link never reaches the admin
   assert.equal((await (await api("eliminar", [id])).json()).datos.filas.find(f => f.id === id).eliminado !== "", true);
   assert.equal((await (await api("restaurar", [id])).json()).aviso.texto, "Vale Soto vuelve a la lista.");
+});
+test("la invitación de calendario: el archivo, y un correo al confirmar, una sola vez; la página también la ofrece", async () => {
+  const { ics, google, EVENTO } = await import("./calendario.mjs");
+  const t = ics({ id: 7, url: "https://poker.platan.us/asistencia/abc", ahora: new Date("2026-12-16T18:00:00Z") }), lineas = t.split("\r\n");
+  assert.ok(t.endsWith("END:VCALENDAR\r\n")); assert.ok(lineas.every(l => Buffer.byteLength(l) <= 75 && !/[\r\n]/.test(l)));
+  const sin = t.replace(/\r\n /g, "");                         // unfolded
+  for (const l of ["UID:poker-night-2026-7@poker.platan.us", "DTSTAMP:20261216T180000Z", "DTSTART:20261217T213000Z", "DTEND:20261218T030000Z", "SUMMARY:Platanus Poker Night 2026",
+    "LOCATION:Platanus HQ\\, Soria 667\\, Las Condes\\, Santiago", "URL:https://poker.platan.us/asistencia/abc", "METHOD:PUBLISH", "TRIGGER:-PT2H"]) assert.ok(sin.split("\r\n").includes(l), l);
+  assert.match(sin, /^DESCRIPTION:El buy-in es de \$25\.000 y se paga al llegar\..*\\n.*https:\/\/poker\.platan\.us\/asistencia\/abc\?r=no$/m);
+  const g = new URL(google("https://poker.platan.us/asistencia/abc")); assert.equal(g.searchParams.get("dates"), `${EVENTO.inicio}/${EVENTO.fin}`); assert.equal(g.searchParams.get("text"), "Platanus Poker Night 2026");
+  // the whole way: approved, the email, the page, then "Confirmo que voy"
+  await quieto(); await inscribe({ nombre: "Cata Lagos", correo: "calendario@ejemplo.com" }); await quieto(); const id = await idDe("calendario@ejemplo.com");
+  await accion("/admin/aprobar", { id }); await accion("/admin/enviar-aprobado", { id }); await hasta(async () => (await fila("calendario@ejemplo.com")).admision === "enviado");
+  const clave = claveDe(aprobados("calendario@ejemplo.com")[0].campos.text), invitaciones = () => hacia("calendario@ejemplo.com").filter(p => p.campos.subject === "Confirmado: Poker Night, jueves 17 a las 18:30");
+  const r = await fetch(base + `/asistencia/${clave}/platanus-poker-night.ics`);
+  assert.equal(r.status, 200); assert.match(r.headers.get("content-type"), /^text\/calendar/); assert.match(r.headers.get("content-disposition"), /filename="platanus-poker-night\.ics"/);
+  assert.match(await r.text(), new RegExp(`UID:poker-night-2026-${id}@poker\\.platan\\.us`));
+  assert.equal((await fetch(base + `/asistencia/${"x".repeat(24)}/platanus-poker-night.ics`)).status, 404);
+  assert.equal(invitaciones().length, 0);                      // opening the page or the file sends nothing
+  await responder(clave, "si"); await hasta(() => invitaciones().length === 1);
+  const inv = invitaciones()[0];
+  assert.match(inv.tipo, /^multipart\/form-data/); assert.equal(inv.adjuntos.length, 1); assert.equal(inv.adjuntos[0].campo, "attachment"); assert.equal(inv.adjuntos[0].nombre, "platanus-poker-night.ics");
+  assert.match(inv.adjuntos[0].tipo, /^text\/calendar/); assert.match(inv.adjuntos[0].texto, new RegExp(`UID:poker-night-2026-${id}@poker\\.platan\\.us`)); assert.match(inv.adjuntos[0].texto.replace(/\r\n /g, ""), new RegExp(`/asistencia/${clave}\\?r=no`));
+  assert.match(inv.campos.text, /^Hola Cata:\n\nListo, te esperamos el jueves\./); assert.match(inv.campos.text, /calendar\.google\.com\/calendar\/render\?action=TEMPLATE/); assert.match(inv.campos.text, new RegExp(`No podré ir: .*/asistencia/${clave}\\?r=no`));
+  assert.match(await (await fetch(base + "/asistencia/" + clave)).text(), new RegExp(`Agrégalo a tu calendario: .*href="/asistencia/${clave}/platanus-poker-night\\.ics"`));
+  await responder(clave, "si"); await new Promise(r => setTimeout(r, 150)); assert.equal(invitaciones().length, 1);   // once
 });

@@ -1,0 +1,27 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Platanus//Poker Night 2026//ES
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:poker-night-2026-0@poker.platan.us
+DTSTAMP:20261216T182423Z
+DTSTART:20261217T213000Z
+DTEND:20261218T030000Z
+SUMMARY:Platanus Poker Night 2026
+LOCATION:Platanus HQ\, Soria 667\, Las Condes\, Santiago
+DESCRIPTION:El buy-in es de $25.000 y se paga al llegar. Durante la noche p
+ uedes hacer una recompra de $25.000 si quieres.\nMejor ven en Uber\; tambi
+ én hay estacionamiento en la calle.\nSi al final no puedes ir\, avísanos
+  para darle tu puesto a otra persona: https://poker.platan.us/asistencia/e
+ jemplo?r=no
+URL:https://poker.platan.us/asistencia/ejemplo
+STATUS:CONFIRMED
+TRANSP:OPAQUE
+BEGIN:VALARM
+ACTION:DISPLAY
+TRIGGER:-PT2H
+DESCRIPTION:Platanus Poker Night en 2 horas
+END:VALARM
+END:VEVENT
+END:VCALENDAR

@@ -20,7 +20,7 @@ for (const f of readdirSync(DIR).filter(f => f.endsWith(".mjs")).sort()) {
   } catch (e) { console.log("FALLA", slug, String(e && e.stack || e).slice(0, 400)); }
 }
 const CONFIRMAR = { url: "https://poker.platan.us/asistencia/ejemplo", hasta: "miércoles 16 de diciembre a las 10:00" };   // a made-up link and deadline, for the preview
-for (const [slug, archivo, fn, titulo, extra] of [["aprobado", "aprobado.mjs", "correoAprobado", "Correo de aprobado", { confirmar: CONFIRMAR }], ["recordatorio", "aprobado.mjs", "correoAprobado", "Recordatorio para confirmar", { confirmar: CONFIRMAR, recordatorio: true }], ["rechazado", "rechazado.mjs", "correoRechazado", "Correo de no quedó", {}]]) {   // the admission emails, shown with the others
+for (const [slug, archivo, fn, titulo, extra] of [["aprobado", "aprobado.mjs", "correoAprobado", "Correo de aprobado", { confirmar: CONFIRMAR }], ["recordatorio", "aprobado.mjs", "correoAprobado", "Recordatorio para confirmar", { confirmar: CONFIRMAR, recordatorio: true }], ["rechazado", "rechazado.mjs", "correoRechazado", "Correo de no quedó", {}], ["confirmado", "calendario.mjs", "correoConfirmado", "Confirmado, con la invitación de calendario", { url: "https://poker.platan.us/asistencia/ejemplo", id: 0 }]]) {   // the admission emails, shown with the others
   const m = await import(ROOT + "deploy-poker/api/" + archivo + "?" + Date.now()), c = m[fn](datos, { sitio: "http://localhost:8144/deploy-poker/site", responder: true, ...extra });
   writeFileSync(OUT + slug + ".html", c.html); writeFileSync(OUT + slug + ".txt", `Asunto: ${c.asunto}\n\n${c.texto}\n`);
   hechos.push({ slug, nombre: titulo, asunto: c.asunto, kb: (Buffer.byteLength(c.html) / 1024).toFixed(1) }); console.log("ok", slug);

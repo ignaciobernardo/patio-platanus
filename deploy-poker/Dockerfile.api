@@ -3,7 +3,7 @@
 FROM node:24-alpine
 WORKDIR /app
 # El servicio, el correo de confirmación y sus diseños. Las pruebas (api/*.test.mjs) no entran.
-COPY api/server.mjs api/correo.mjs api/envio.mjs api/aprobado.mjs api/rechazado.mjs ./
+COPY api/server.mjs api/correo.mjs api/envio.mjs api/aprobado.mjs api/rechazado.mjs api/calendario.mjs ./
 COPY api/correos/ ./correos/
 # El admin (/admin): la app compilada desde admin-ui con `npm run build`; el servicio la sirve tal cual.
 COPY api/admin-app/ ./admin-app/

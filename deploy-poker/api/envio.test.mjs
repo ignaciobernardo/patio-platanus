@@ -95,3 +95,17 @@ test("las cabeceras no dejan pasar otra línea, y un nombre con acentos va codif
   const cab = m.datos.split("\r\n\r\n")[0];
   assert.doesNotMatch(cab, /^Bcc:/m); assert.match(cab, /^Subject: Hola Bcc: otro@x\.cl$/m); assert.match(cab, /^From: =\?UTF-8\?B\?[A-Za-z0-9+/=]+\?= <poker@d\.cl>$/m); assert.doesNotMatch(cab, /^Reply-To:/m); assert.equal(m.sobre, "poker@d.cl");
 });
+test("con un archivo (la invitación de calendario): el texto y el HTML siguen siendo alternativas, y el archivo va aparte", async () => {
+  const s = await falso(), ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nSUMMARY:Platanus Poker Night 2026\r\nEND:VCALENDAR\r\n";
+  try {
+    const r = await enviar({ ...M, adjuntos: [{ nombre: "platanus poker\r\nX: y.ics", tipo: "text/calendar; charset=utf-8; method=PUBLISH", contenido: ics }] }, configuracion(ENV(s.puerto)));
+    assert.equal(r.ok, true, r.error);
+    const d = s.visto.datos, cab = d.split("\r\n\r\n")[0], mezcla = cab.match(/^Content-Type: multipart\/mixed; boundary="(=_[0-9a-f]+)"$/m)[1];
+    assert.match(d, new RegExp(`--${mezcla}\\r\\nContent-Type: multipart/alternative; boundary="=_[0-9a-f]+"\\r\\n`));
+    assert.equal(parte(d, "text/plain"), M.texto); assert.equal(parte(d, "text/html"), M.html);
+    const archivo = d.split(`--${mezcla}\r\n`)[2];
+    assert.match(archivo, /^Content-Type: text\/calendar; charset=utf-8; method=PUBLISH;\r\n name="platanus_poker_X__y\.ics"\r\nContent-Disposition: attachment;\r\n filename="platanus_poker_X__y\.ics"\r\n/);   // a name cannot add a header
+    assert.equal(Buffer.from(archivo.split("\r\n\r\n")[1].split(`\r\n--${mezcla}--`)[0].replace(/\r\n/g, ""), "base64").toString(), ics);
+    assert.ok(d.endsWith(`--${mezcla}--\r\n`)); for (const l of d.split("\r\n")) assert.ok(l.length <= 78, "línea larga: " + l.slice(0, 40));
+  } finally { await s.cierra(); }
+});

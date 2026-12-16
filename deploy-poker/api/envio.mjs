@@ -33,15 +33,16 @@ export function configuracion(env = process.env) {            // → { activo, f
 // → { ok: true, id } or { ok: false, error, reintentar }. Never throws. `reintentar` says whether trying later can help:
 // yes for the network, a timeout and what the server calls temporary (5xx and 429 over HTTP, 4xx over SMTP); no for a bad login, an
 // unverified sender or a rejected address. copia: false leaves the blind copy out (a test message is nobody else's business).
-export async function enviar({ para, asunto, texto, html }, cfg = configuracion(), { copia = true } = {}) {
+// adjuntos: [{ nombre, tipo, contenido }] (the calendar invitation), after the text and the HTML.
+export async function enviar({ para, asunto, texto, html, adjuntos = [] }, cfg = configuracion(), { copia = true } = {}) {
   if (!cfg.activo) return { ok: false, error: `correos apagados: falta ${cfg.faltan.join(", ")}`, reintentar: false };
   if (!enviable(para)) return { ok: false, error: "dirección no admitida para envío", reintentar: false };
   const oculta = copia && cfg.copia && cfg.copia.toLowerCase() !== para.toLowerCase() ? cfg.copia : "";
   try {
-    if (cfg.transporte === "smtp") { const m = mime({ de: cfg.de, para, responder: cfg.responder, asunto, texto, html }); return await smtp(cfg, m.sobre, [para, ...(oculta ? [oculta] : [])], m.datos, m.id); }
-    const campos = new URLSearchParams({ from: cfg.de, to: para, subject: asunto, text: texto, html });
-    if (cfg.responder) campos.set("h:Reply-To", cfg.responder);
-    if (oculta) campos.set("bcc", oculta);
+    if (cfg.transporte === "smtp") { const m = mime({ de: cfg.de, para, responder: cfg.responder, asunto, texto, html, adjuntos }); return await smtp(cfg, m.sobre, [para, ...(oculta ? [oculta] : [])], m.datos, m.id); }
+    const campos = adjuntos.length ? new FormData() : new URLSearchParams();   // files go as a multipart form
+    for (const [k, v] of [["from", cfg.de], ["to", para], ["subject", asunto], ["text", texto], ["html", html], ...(cfg.responder ? [["h:Reply-To", cfg.responder]] : []), ...(oculta ? [["bcc", oculta]] : [])]) campos.append(k, v);
+    for (const a of adjuntos) campos.append("attachment", new Blob([a.contenido], { type: una(a.tipo) }), archivo(a.nombre));
     const r = await fetch(`${cfg.base}/v3/${encodeURIComponent(cfg.dominio)}/messages`, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(cfg.plazo),   // the timeout covers the body too
       headers: { authorization: "Basic " + Buffer.from("api:" + cfg.llave).toString("base64") }, body: campos });
     const cuerpo = await r.text(); let j = null; try { j = JSON.parse(cuerpo); } catch {}
@@ -64,12 +65,19 @@ function palabra(s) {                                          // a header's tex
 }
 function direccion(s) { s = una(s); const m = s.match(/^"?([^"<]*?)"?\s*<([^<>\s]+)>$/); return m ? { nombre: m[1].trim(), correo: m[2] } : { nombre: "", correo: s }; }   // "Name <a@b>" or a bare address
 const cabecera = d => d.nombre ? `${ascii(d.nombre) ? `"${d.nombre.replace(/["\\]/g, "")}"` : palabra(d.nombre)} <${d.correo}>` : `<${d.correo}>`;
-export function mime({ de, para, responder, asunto, texto, html }) {   // → { sobre: the sender's bare address, id, datos: the message }
-  const d = direccion(de), marca = "=_" + randomBytes(12).toString("hex"), id = `<${randomBytes(16).toString("hex")}@${d.correo.split("@")[1] || "localhost"}>`;
-  const parte = (tipo, cuerpo) => `--${marca}\r\nContent-Type: ${tipo}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(cuerpo).replace(/.{1,76}/g, "$&\r\n")}`;
+const archivo = n => una(n).replace(/[^\w.-]/g, "_").slice(0, 80) || "adjunto";   // a file name that cannot break its header
+export function mime({ de, para, responder, asunto, texto, html, adjuntos = [] }) {   // → { sobre: the sender's bare address, id, datos: the message }
+  const d = direccion(de), marca = "=_" + randomBytes(12).toString("hex"), mezcla = "=_" + randomBytes(12).toString("hex"), id = `<${randomBytes(16).toString("hex")}@${d.correo.split("@")[1] || "localhost"}>`;
+  const lineas = cuerpo => b64(cuerpo).replace(/.{1,76}/g, "$&\r\n");
+  const parte = (tipo, cuerpo) => `--${marca}\r\nContent-Type: ${tipo}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lineas(cuerpo)}`;
+  const alternativas = parte("text/plain", texto) + parte("text/html", html) + `--${marca}--\r\n`;
   const cab = [`From: ${cabecera(d)}`, `To: <${una(para)}>`, ...(responder ? [`Reply-To: ${cabecera(direccion(responder))}`] : []), `Subject: ${palabra(asunto)}`,
-    `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`, `Message-ID: ${id}`, "MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="${marca}"`];
-  return { sobre: d.correo, id, datos: cab.join("\r\n") + "\r\n\r\n" + parte("text/plain", texto) + parte("text/html", html) + `--${marca}--\r\n` };
+    `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`, `Message-ID: ${id}`, "MIME-Version: 1.0",
+    adjuntos.length ? `Content-Type: multipart/mixed; boundary="${mezcla}"` : `Content-Type: multipart/alternative; boundary="${marca}"`];
+  if (!adjuntos.length) return { sobre: d.correo, id, datos: cab.join("\r\n") + "\r\n\r\n" + alternativas };
+  // with files: the two alternatives inside a mixed message, then each file
+  const adjunto = a => `--${mezcla}\r\nContent-Type: ${una(a.tipo)};\r\n name="${archivo(a.nombre)}"\r\nContent-Disposition: attachment;\r\n filename="${archivo(a.nombre)}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${lineas(a.contenido)}`;
+  return { sobre: d.correo, id, datos: cab.join("\r\n") + "\r\n\r\n" + `--${mezcla}\r\nContent-Type: multipart/alternative; boundary="${marca}"\r\n\r\n` + alternativas + adjuntos.map(adjunto).join("") + `--${mezcla}--\r\n` };
 }
 
 // ---- the conversation with the server. The password only travels inside TLS: without STARTTLS the conversation stops before the login
