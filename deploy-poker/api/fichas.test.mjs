@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inicial, aplicaFichas, cuentas, sano, HISTORIAL } from "./fichas.mjs";
+import { inicial, aplicaFichas, cuentas, sano, fichasPor, HISTORIAL } from "./fichas.mjs";
 
 const T0 = Date.parse("2026-12-17T19:00:00-03:00"), QUIEN = "rafa@platan.us";
 const INSCRITOS = { i3: "Ana Pérez", i7: "Benjamín Soto", i9: "Carla Ruiz" };
@@ -11,7 +11,7 @@ const error = (e, b) => aplicaFichas(e, b, QUIEN, T0, INSCRITOS).error;
 test("al empezar: nadie pagó, $25.000, una recompra, sin fichas escritas, se muestra en la pantalla", () => {
   const e = inicial();
   assert.deepEqual(e, { jugadores: {}, siguiente: 1, precio: 25000, maxRecompras: 1, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
-  assert.deepEqual(cuentas(e), { entradas: 0, recompras: 0, total: 0, pozo: 0, porEntrada: null, enJuego: null, vivos: 0, promedio: null, premios: null });
+  assert.deepEqual(cuentas(e), { entradas: 0, recompras: 0, extra: 0, total: 0, pozo: 0, porEntrada: null, enJuego: null, vivos: 0, promedio: null, premios: null });
 });
 
 test("cobrar la entrada, recomprar una vez, quedar fuera y volver", () => {
@@ -117,4 +117,20 @@ test("un estado raro en la base se limpia en vez de romper el panel", () => {
   assert.deepEqual([raro.precio, raro.maxRecompras, raro.mostrar, raro.reparto, raro.n], [25000, 1, true, [], 0]);
   assert.deepEqual(raro.desglose, [{ valor: 25, cantidad: 2, color: "" }]);
   assert.deepEqual(raro.historial, [{ t: 1, quien: "", texto: "ok" }]);
+});
+
+test("comprar fichas por un monto: a la tasa de la entrada, suma al pozo y a las fichas, y se deshace", () => {
+  let e = toca(inicial(), { accion: "ajustes", desglose: [{ valor: 100, cantidad: 10, color: "azul" }, { valor: 500, cantidad: 6, color: "blanca" }, { valor: 1000, cantidad: 6, color: "verde" }, { valor: 5000, cantidad: 2, color: "roja" }] });
+  assert.equal(fichasPor(e, 5000), 4000);                      // 20.000 in chips for $25.000
+  assert.match(error(e, { accion: "monto", jugador: "i3", monto: 5000 }), /todavía no paga/);
+  e = toca(e, { accion: "entrada", jugador: "i3", valor: true }, { accion: "fuera", jugador: "i3", valor: true }, { accion: "monto", jugador: "i3", monto: "5000" });
+  assert.deepEqual(e.jugadores.i3, { entrada: true, recompras: 0, fuera: false, extra: 5000 });   // buying chips brings you back
+  assert.equal(e.historial.at(-1).texto, "Ana Pérez compró $5.000 en fichas (4.000)");
+  let c = cuentas(e); assert.equal(c.pozo, 30000); assert.equal(c.extra, 5000); assert.equal(c.enJuego, 24000);
+  assert.equal(sano(JSON.parse(JSON.stringify(e))).jugadores.i3.extra, 5000);
+  assert.match(error(e, { accion: "entrada", jugador: "i3", valor: false }), /compró fichas aparte/);
+  assert.match(error(e, { accion: "monto", jugador: "i3", monto: -6000 }), /no tiene tanto/);
+  assert.match(error(e, { accion: "monto", jugador: "i3", monto: 0 }), /Escribe/);
+  e = toca(e, { accion: "monto", jugador: "i3", monto: -5000 });
+  assert.deepEqual(e.jugadores.i3, { entrada: true, recompras: 0, fuera: false }); assert.equal(cuentas(e).pozo, 25000);
 });

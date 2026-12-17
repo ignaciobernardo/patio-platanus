@@ -67,7 +67,12 @@
   #jugadores { list-style: none; padding: 0; display: grid; gap: 2px; }
   #jugadores li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3px 0 3px 10px; border-radius: 6px; }
   #jugadores li.manual:not(.pagado) { grid-template-columns: minmax(0, 1fr) auto auto; }
-  #jugadores li.pagado { grid-template-columns: minmax(0, 1fr) 112px 116px 84px; }
+  #jugadores li.pagado { grid-template-columns: minmax(0, 1fr) 112px 116px 64px 84px; }
+  #monto { background: #1d1b0b; border-radius: 8px; padding: 12px 14px; margin: 4px 0 8px; }
+  #monto[hidden] { display: none; }
+  #monto p { margin: 0; } #monto-quien { font-weight: 600; margin-bottom: 8px !important; }
+  #monto .fila-monto { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  #monto-fichas { margin-top: 10px !important; font-size: 18px; } #monto-fichas b { color: var(--tinta); }
   #jugadores li.nuevo { background: #1d1b0b; }
   .nombre { overflow-wrap: anywhere; line-height: 1.25; }
   .nombre small { display: block; color: var(--tenue); font-size: 13px; }
@@ -106,7 +111,7 @@
   #historial span { color: var(--tenue); }
   @media (max-width: 560px) {
     .cifras { display: grid; grid-template-columns: repeat(3, max-content); gap: 8px 26px; } .cifras b { font-size: 30px; }
-    #jugadores li.pagado { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0 6px; }
+    #jugadores li.pagado { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 8px 0 6px; }
     #jugadores li.pagado .nombre { grid-column: 1 / -1; padding-left: 10px; }
     #jugadores li:not(.pagado) { padding-left: 10px; }
     #jugadores button { padding: 0 8px; }
@@ -174,6 +179,11 @@
         <p id="aviso-fichas" role="status"></p>
       </div>
       <div id="ofrece"></div>
+      <div id="monto" hidden>
+        <p id="monto-quien"></p>
+        <div class="fila-monto"><input id="monto-valor" inputmode="numeric" placeholder="Monto en pesos, ej. 5.000" aria-label="Monto en pesos" autocomplete="off"><button type="button" class="fuerte" id="monto-cobra">Cobrar</button><button type="button" id="monto-cierra">Cancelar</button></div>
+        <p id="monto-fichas" role="status"></p>
+      </div>
       <ul id="jugadores" aria-label="Jugadores"></ul>
     </div>
 
@@ -369,7 +379,7 @@ function pintaCifras(c) {
 // unpaid first (who arrived, confirmed or came in at the door before the rest), then paid
 const grupo = j => j.entrada ? 2 : j.manual || j.puerta || j.llego || j.asistencia === "confirmado" ? 0 : 1;
 const nota = j => [j.manual || j.puerta ? "agregado en la puerta" : j.fueraDeLista ? "ya no está en las inscripciones" : j.entrada ? "" : j.llego ? "llegó"
-  : j.asistencia === "confirmado" ? "" : j.asistencia === "no_va" ? "dijo que no va" : "no confirmó", j.fuera ? "fuera" : ""].filter(Boolean).join(" · ");
+  : j.asistencia === "confirmado" ? "" : j.asistencia === "no_va" ? "dijo que no va" : "no confirmó", j.extra ? `compró ${pesos(j.extra)} aparte` : "", j.fuera ? "fuera" : ""].filter(Boolean).join(" · ");
 function filaJugador(j) {
   const listo = h => armado && armado.k === j.id + ":" + h, max = vista.maxRecompras, n = nota(j);
   const boton = (h, clase, t, extra = "") => `<button type="button" data-hace="${h}" class="${clase}${listo(h) ? " armado" : ""}"${extra}>${listo(h) ? (h === "quitar" ? "¿Quitar?" : "¿Deshacer?") : t}</button>`;
@@ -379,7 +389,7 @@ function filaJugador(j) {
   const tope = j.recompras >= max;
   const recompra = max === 0 ? boton("recompra", "tope", "Sin recompra", " disabled")
     : boton("recompra", tope ? "tope" : "", tope ? (j.recompras === 1 ? "Recompró" : `Recompró ${j.recompras}`) : j.recompras ? `Recompra ${j.recompras + 1}` : "Recompra");
-  return `<li data-j="${j.id}" class="${clases}">${nombre}${boton("entrada", "pago", "Pagó")}${recompra}${boton("fuera", "leve", j.fuera ? "Volver" : "Fuera")}</li>`;
+  return `<li data-j="${j.id}" class="${clases}">${nombre}${boton("entrada", "pago", "Pagó")}${recompra}${boton("monto", "", "+ $", ' aria-label="Comprar fichas por un monto"')}${boton("fuera", "leve", j.fuera ? "Volver" : "Fuera")}</li>`;
 }
 function pintaJugadores() {
   const ahora = Date.now(), porId = new Map(vista.jugadores.map(j => [j.id, j]));
@@ -447,6 +457,7 @@ $("jugadores").addEventListener("click", ev => {
   if (h === "entrada") return !j.entrada ? mandaFichas({ accion: "entrada", jugador: id, valor: true }, id) : segunda ? mandaFichas({ accion: "entrada", jugador: id, valor: false }, id) : arma();
   if (h === "recompra") return j.recompras < vista.maxRecompras ? mandaFichas({ accion: "recompra", jugador: id, delta: 1 }, id) : segunda ? mandaFichas({ accion: "recompra", jugador: id, delta: -1 }, id) : arma();
   if (h === "fuera") return mandaFichas({ accion: "fuera", jugador: id, valor: !j.fuera }, id);
+  if (h === "monto") { montoDe = id; $("monto-valor").value = ""; pintaMonto(); $("monto-valor").focus(); return; }
   if (h === "quitar") return segunda ? mandaFichas({ accion: "quitar", jugador: id }, id) : arma();
 });
 async function agrega() {
@@ -457,6 +468,33 @@ async function agrega() {
   setTimeout(() => { nuevo = ""; pintaFichas(); }, 4000);
 }
 $("ofrece").addEventListener("click", ev => { if (ev.target.closest("#agrega")) agrega(); });
+// "+ $": chips bought for an amount (a partial rebuy). The chips at the entry's rate, and which ones to hand over, largest first
+let montoDe = "";
+const fichasPor = m => { const t = vista.desglose.reduce((s, f) => s + f.valor * f.cantidad, 0); return t && vista.precio ? Math.round(m * t / vista.precio) : m; };
+const plural = c => /[aeiouáéíóú]$/i.test(c) ? c + "s" : c + "es";
+function cuales(n) {
+  let r = n; const partes = [];
+  for (const f of [...vista.desglose].sort((a, b) => b.valor - a.valor)) {
+    const k = Math.floor(r / f.valor); if (!k) continue; r -= k * f.valor;
+    partes.push(`${k} ${f.color ? (k === 1 ? f.color : plural(f.color)) : "de " + miles(f.valor)}`);
+  }
+  return partes.join(", ") + (r ? ` y ${miles(r)} que no salen con estas fichas` : "");
+}
+function pintaMonto() {
+  const j = vista && vista.jugadores.find(x => x.id === montoDe); $("monto").hidden = !j; if (!j) return;
+  $("monto-quien").textContent = `${j.nombre} compra fichas`;
+  const m = num($("monto-valor").value);
+  escribe("monto-fichas", m > 0 ? `Dale <b>${miles(fichasPor(m))}</b> en fichas: ${esc(cuales(fichasPor(m)))}` : "Escribe cuánto pagó.");
+}
+async function cobraMonto() {
+  const m = num($("monto-valor").value); if (!(m > 0) || !montoDe) return pintaMonto();
+  const id = montoDe; if (await mandaFichas({ accion: "monto", jugador: id, monto: m }, id)) { montoDe = ""; $("monto-valor").value = ""; }
+  pintaMonto();
+}
+$("monto-valor").addEventListener("input", pintaMonto);
+$("monto-valor").addEventListener("keydown", ev => { if (ev.key === "Enter") cobraMonto(); if (ev.key === "Escape") { montoDe = ""; pintaMonto(); } });
+$("monto-cobra").addEventListener("click", cobraMonto);
+$("monto-cierra").addEventListener("click", () => { montoDe = ""; pintaMonto(); });
 $("busca").addEventListener("input", () => pintaFichas());
 $("busca").addEventListener("keydown", ev => {
   if (ev.key === "Escape") { $("busca").value = ""; pintaFichas(); }

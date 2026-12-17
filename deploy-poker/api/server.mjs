@@ -298,7 +298,8 @@ let anuncio = null, anuncios = 0;
 const corto = nombre => { const p = String(nombre).trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1][0].toUpperCase()}.` : p[0] || "Alguien"; };
 function anuncia(antes, e, jugador, nombre) {
   const a = antes.jugadores[jugador], d = e.jugadores[jugador]; if (!d) return;
-  const lucas = Math.round(e.precio / 1000), tipo = d.entrada && !a?.entrada ? "entrada" : (d.recompras || 0) > (a?.recompras || 0) ? "recompra" : null;
+  const extra = (d.extra || 0) - (a?.extra || 0), tipo = d.entrada && !a?.entrada ? "entrada" : (d.recompras || 0) > (a?.recompras || 0) || extra > 0 ? "recompra" : null;
+  const monto = tipo === "recompra" && extra > 0 ? extra : e.precio, lucas = monto % 1000 ? "$" + String(monto).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : String(monto / 1000);
   if (tipo) anuncio = { id: ++anuncios, tipo, texto: `${corto(nombre)} ${tipo === "entrada" ? "se suma" : "recompra"} con ${lucas}`, hasta: Date.now() + 15e3 };
 }
 const relojPublico = (ahora = Date.now()) => {
