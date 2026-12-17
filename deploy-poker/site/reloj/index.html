@@ -60,16 +60,42 @@
   .f small { display: block; font-size: min(1.7vw, 2.8vh); font-weight: 500; color: #7A6E1E; text-align: center; margin-top: .3vh; }
   #stack { font-size: min(2.6vw, 4.2vh); font-weight: 500; color: #7A6E1E; text-align: center; }
   #stack b { color: #FFEC40; font-weight: 700; }
+  /* the chips of one entry always on, top right next to the logo, so their values share the screen with the clock (the clock gets a little
+     smaller to make room). The full sheet above only comes with ?fichas. */
+  .arriba { display: flex; justify-content: space-between; align-items: flex-start; gap: 3vw; }
+  #fichitas { display: flex; gap: min(1.5vw, 2.6vh); }
+  #fichitas:empty { display: none; }
+  .fi { display: flex; flex-direction: column; align-items: center; gap: .9vh; }
+  .fi .chip { width: min(6.4vw, 11vh); box-shadow: 0 0 0 max(1px, .25vh) rgba(255, 255, 255, .22), 0 .8vh 1.6vh rgba(0, 0, 0, .5); }
+  .fi b { font-size: min(2.2vw, 3.7vh); font-weight: 700; font-stretch: 75%; color: var(--tinta); transition: color .6s; }
+  html.confichas #tiempo { font-size: min(27vw, 37vh); }
+  html.confichas #ciegas { font-size: min(11vw, 16vh); }
+  @media (orientation: portrait) { .arriba { flex-direction: column; align-items: center; gap: 3vh; } #fichitas { flex-wrap: wrap; justify-content: center; gap: 3vw; } .fi .chip { width: 13vw; } .fi b { font-size: 4.4vw; } html.confichas #tiempo { font-size: 28vw; } }
   #barrido { position: fixed; inset: 0; z-index: 3; background: #FFEC40; transform: translateX(101%); pointer-events: none; }
   #barrido.va { animation: barre .9s cubic-bezier(.7, 0, .3, 1) both; }
   @keyframes barre { 0% { transform: translateX(101%); } 46%, 54% { transform: translateX(0); } 100% { transform: translateX(-101%); } }
   @media (prefers-reduced-motion: reduce) { #barrido.va { animation: none; } }
+  /* Before the tournament starts (level 1, stopped, its full time) the screen asks for the buy-in: the amount, the payment link and its QR.
+     It goes away by itself when the organisers press Iniciar, with the same yellow sweep. Below the chip sheet and the sweep. */
+  #pago { position: fixed; inset: 0; z-index: 1; background: #0A0A0A; color: #FFEC40; display: grid; grid-template-rows: auto 1fr auto; padding: max(3.4vh, 18px) max(3.2vw, 20px); visibility: hidden; }
+  html.antes #pago { visibility: visible; }
+  #pago .logo { background: #FFEC40; }
+  #pago .cuerpo { display: flex; align-items: center; justify-content: center; gap: min(6vw, 10vh); min-height: 0; }
+  #qr { width: min(27vw, 50vh); aspect-ratio: 1; flex: none; background: #FFEC40; padding: min(3vw, 5.4vh); border-radius: min(1.2vw, 2vh); }
+  #qr svg { display: block; width: 100%; height: 100%; }
+  #pago .datos { display: flex; flex-direction: column; align-items: flex-start; }
+  #pago .rotulo { font-size: min(3.4vw, 5.4vh); font-weight: 500; color: #7A6E1E; }
+  #pago .monto { font-size: min(14vw, 22vh); font-weight: 750; font-stretch: 75%; line-height: .95; letter-spacing: -.01em; margin: .05em 0 .18em; }
+  #pago .link { font-size: min(5.4vw, 8.6vh); font-weight: 700; line-height: 1.05; }
+  #pago .nota { font-size: min(2.4vw, 3.9vh); font-weight: 500; color: #7A6E1E; margin-top: 1.4vh; }
+  #pago footer { justify-content: center; }
+  @media (orientation: portrait) { #pago .cuerpo { flex-direction: column; } #pago .datos { align-items: center; text-align: center; } #qr { width: 58vw; padding: 6vw; } #pago .rotulo { font-size: 5vw; } #pago .monto { font-size: 20vw; } #pago .link { font-size: 8vw; } #pago .nota { font-size: 4vw; } }
   @media (orientation: portrait) { #lamina h2 { font-size: 10vw; } .chip { width: 26vw; } .chip b { font-size: calc(6vw * var(--k, 1)); } .f span { font-size: 4.4vw; } .f small { font-size: 3.2vw; } #stack { font-size: 4vw; } }
 </style>
 </head>
 <body>
 <main>
-  <div class="logo" role="img" aria-label="Platanus"></div>
+  <header class="arriba"><div class="logo" role="img" aria-label="Platanus"></div><div id="fichitas" aria-label="Valor de las fichas"></div></header>
   <div class="centro" aria-live="polite">
     <p id="etiqueta">&nbsp;</p>
     <p id="tiempo">&nbsp;</p>
@@ -80,6 +106,14 @@
 </main>
 <p id="pista">Clic para pantalla completa y sonido</p>
 <section id="lamina" aria-hidden="true"><div class="logo" role="img" aria-label="Platanus"></div><h2>Cuánto vale cada ficha</h2><div id="fichas"></div><p id="stack"></p></section>
+<section id="pago" aria-label="Pago del buy-in">
+  <div class="logo" role="img" aria-label="Platanus"></div>
+  <div class="cuerpo">
+    <div id="qr"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25" shape-rendering="crispEdges"><path stroke="#0A0A0A" d="M0 0.5h7m2 0h5m4 0h7M0 1.5h1m5 0h1m3 0h2m1 0h4m1 0h1m5 0h1M0 2.5h1m1 0h3m1 0h1m1 0h2m2 0h1m1 0h3m1 0h1m1 0h3m1 0h1M0 3.5h1m1 0h3m1 0h1m1 0h3m1 0h4m2 0h1m1 0h3m1 0h1M0 4.5h1m1 0h3m1 0h1m1 0h3m5 0h1m1 0h1m1 0h3m1 0h1M0 5.5h1m5 0h1m1 0h1m1 0h1m1 0h1m2 0h2m1 0h1m5 0h1M0 6.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M8 7.5h3m3 0h3M0 8.5h1m1 0h5m2 0h1m1 0h1m1 0h2m3 0h5M8 9.5h1m1 0h1m1 0h1m3 0h1m2 0h1m3 0h1M0 10.5h2m1 0h1m1 0h2m2 0h1m2 0h1m1 0h2m4 0h2m1 0h2M0 11.5h2m2 0h2m2 0h3m5 0h4m4 0h1M0 12.5h2m2 0h6m1 0h4m2 0h2m1 0h1m1 0h3M0 13.5h1m2 0h1m1 0h1m1 0h3m3 0h1m5 0h1m1 0h1m1 0h1M0 14.5h1m1 0h2m2 0h1m1 0h5m1 0h4m1 0h3m1 0h2M0 15.5h1m2 0h3m2 0h4m2 0h1m4 0h2m3 0h1M0 16.5h1m5 0h2m1 0h1m1 0h1m1 0h8m1 0h1M8 17.5h1m1 0h1m1 0h2m1 0h2m3 0h2M0 18.5h7m2 0h1m6 0h1m1 0h1m1 0h1m1 0h3M0 19.5h1m5 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m1 0h1M0 20.5h1m1 0h3m1 0h1m1 0h1m3 0h9m1 0h3M0 21.5h1m1 0h3m1 0h1m1 0h3m2 0h1m2 0h3m1 0h5M0 22.5h1m1 0h3m1 0h1m1 0h7m1 0h2m3 0h2m1 0h1M0 23.5h1m5 0h1m3 0h2m3 0h7m2 0h1M0 24.5h7m1 0h1m1 0h3m5 0h7"/></svg></div>
+    <div class="datos"><p class="rotulo">Buy-in</p><p class="monto">$25.000</p><p class="rotulo">Transfiere a</p><p class="link">fintoc.me/admin</p><p class="nota">Escanea el código o entra desde tu celular</p></div>
+  </div>
+  <footer><span id="pago-ciegas"></span></footer>
+</section>
 <div id="barrido"></div>
 <script>
 "use strict";
@@ -95,6 +129,8 @@ const queda = (e, ahora) => e.corre ? Math.max(0, e.fin - ahora) : e.resta;
 const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");          // 1.000, as written in Chile
 const ciegas = n => `${miles(n.chica)} / ${miles(n.grande)}`;
 const reloj = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`; };
+// before the tournament: level 1, stopped, with its full time (or more). Then the screen asks for the buy-in instead of showing the clock
+const antesDe = (e, n, resta) => e.i === 0 && !e.corre && !n.descanso && resta >= dur(n);
 const enMin = ms => { const m = Math.ceil(ms / 60e3); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
 
 let estado = null, desfase = 0, mejorIda = Infinity, anterior = null, mesaHtml = "";
@@ -129,8 +165,20 @@ function pinta() {
   $("proximo").innerHTML = !n.descanso && k < e.niveles.length && k > e.i + 1 ? `Descanso en <b>${enMin(hasta)}</b>` : "";
   const m = estado.mesa, mesa = m ? [`<b>${miles(m.vivos)}</b> jugando`, m.promedio ? `promedio <b>${miles(m.promedio)}</b>` : "", `pozo <b>$${miles(m.pozo)}</b>`].filter(Boolean).join(" · ") : "";
   if (mesa !== mesaHtml) { $("mesa").innerHTML = mesa; mesaHtml = mesa; }
+  escribe($("pago-ciegas"), n.descanso ? "" : `Empezamos con ciegas ${ciegas(n)}`);
+  pago(antesDe(e, n, resta));
   lamina(e, n, resta, ahora);
   suena(e, resta);
+}
+
+// the buy-in screen comes and goes with the same sweep as the chip sheet; the first paint just shows whichever is right
+let enPago = null;
+function pago(antes) {
+  if (antes === enPago) return;
+  const primera = enPago === null; enPago = antes;
+  if (primera) { raiz.classList.toggle("antes", antes); return; }
+  const b = $("barrido"); b.classList.remove("va"); void b.offsetWidth; b.classList.add("va");
+  setTimeout(() => raiz.classList.toggle("antes", enPago), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 430);
 }
 
 // The chip sheet. Colors by the name the organisers wrote (roja, blanca, verde, azul, negra…); an unknown one is grey with its name under it.
@@ -151,11 +199,16 @@ function lamina(e, n, resta, ahora) {
       const nombre = f.color ? f.color.charAt(0).toUpperCase() + f.color.slice(1) : "";
       return `<div class="f"><div class="chip" style="--c:${c[1]};--borde:${c[2]};--tinta-chip:${c[3]}"><b style="--k:${[1, 1, 1, 1, 1, .84, .66, .56, .5][Math.min(8, miles(f.valor).length + 1)]}">$${miles(f.valor)}</b></div><span>${esc(nombre)}<small>${f.cantidad} en tu stack</small></span></div>`;
     }).join("");
+    $("fichitas").innerHTML = fs.map(f => {
+      const c = COLORES.find(([re]) => re.test(sinTilde(f.color || ""))) || [null, "#8A8A8A", "#fff", "#fff"];
+      return `<div class="fi" title="${esc(f.color || "")}"><div class="chip" style="--c:${c[1]};--borde:${c[2]}"></div><b>$${miles(f.valor)}</b></div>`;
+    }).join("");
+    raiz.classList.toggle("confichas", fs.length > 0);
     const total = fs.reduce((s, f) => s + f.valor * f.cantidad, 0), cuantas = fs.reduce((s, f) => s + f.cantidad, 0);
     $("stack").innerHTML = total ? `Cada entrada: <b>${miles(total)}</b> en <b>${cuantas}</b> fichas` : "";
   }
   const ciclo = (ahora / 1000) % 180, entra = dur(n) - resta;
-  const ver = fs.length > 0 && (fija || (ciclo < 12 && (!e.corre || (resta > 75e3 && entra > 20e3))));
+  const ver = fs.length > 0 && fija;   // the values are always on top now (#fichitas); the full sheet only with ?fichas
   if (ver === enLamina || Date.now() - cambio < 1000) return;
   enLamina = ver; cambio = Date.now();
   const b = $("barrido"); b.classList.remove("va"); void b.offsetWidth; b.classList.add("va");
