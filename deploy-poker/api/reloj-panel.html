@@ -76,6 +76,8 @@
   #jugadores li.nuevo { background: #1d1b0b; }
   .nombre { overflow-wrap: anywhere; line-height: 1.25; }
   .nombre small { display: block; color: var(--tenue); font-size: 13px; }
+  #jugadores .nombre button.mini { min-height: 30px; padding: 0 10px; margin: 4px 0 2px; font-size: 13px; font-weight: 600; background: var(--campo); color: var(--texto); }
+  #jugadores .nombre button.mini.armado { background: #1d1b0b; color: var(--tinta); }
   li.fuera .nombre { color: var(--tenue); }
   #jugadores button { padding: 0 12px; }
   #jugadores button.pago { background: transparent; color: var(--tinta); }
@@ -382,9 +384,10 @@ const nota = j => [j.manual || j.puerta ? "agregado en la puerta" : j.fueraDeLis
   : j.asistencia === "confirmado" ? "" : j.asistencia === "no_va" ? "dijo que no va" : "no confirmó", j.extra ? `compró ${pesos(j.extra)} aparte` : "", j.fuera ? "fuera" : ""].filter(Boolean).join(" · ");
 function filaJugador(j) {
   const listo = h => armado && armado.k === j.id + ":" + h, max = vista.maxRecompras, n = nota(j);
-  const boton = (h, clase, t, extra = "") => `<button type="button" data-hace="${h}" class="${clase}${listo(h) ? " armado" : ""}"${extra}>${listo(h) ? (h === "quitar" ? "¿Quitar?" : "¿Deshacer?") : t}</button>`;
+  const boton = (h, clase, t, extra = "") => `<button type="button" data-hace="${h}" class="${clase}${listo(h) ? " armado" : ""}"${extra}>${listo(h) ? (h === "quitar" || h === "sinextra" ? "¿Quitar?" : "¿Deshacer?") : t}</button>`;
   const clases = [j.entrada && "pagado", j.fuera && "fuera", j.manual && "manual", enCurso.has(j.id) && "ocupado", nuevo === j.id && "nuevo"].filter(Boolean).join(" ");
-  const nombre = `<span class="nombre">${esc(j.nombre)}${n ? `<small>${n}</small>` : ""}</span>`;
+  const sinExtra = j.entrada && j.extra ? boton("sinextra", "mini", `Quitar los ${pesos(j.extra)} aparte`) : "";   // undo "+ $" (a second tap within 3 s)
+  const nombre = `<span class="nombre">${esc(j.nombre)}${n ? `<small>${n}</small>` : ""}${sinExtra}</span>`;
   if (!j.entrada) return `<li data-j="${j.id}" class="${clases}">${nombre}${j.manual ? boton("quitar", "leve", "Quitar") : ""}${boton("entrada", "fuerte", "Cobrar entrada")}</li>`;
   const tope = j.recompras >= max;
   const recompra = max === 0 ? boton("recompra", "tope", "Sin recompra", " disabled")
@@ -463,6 +466,7 @@ $("jugadores").addEventListener("click", ev => {
   if (h === "fuera") return mandaFichas({ accion: "fuera", jugador: id, valor: !j.fuera }, id);
   if (h === "monto") { montoDe = id; $("monto-valor").value = ""; pintaMonto(); $("monto-valor").focus(); return; }
   if (h === "quitar") return segunda ? mandaFichas({ accion: "quitar", jugador: id }, id) : arma();
+  if (h === "sinextra") return segunda ? mandaFichas({ accion: "monto", jugador: id, monto: -j.extra }, id) : arma();
 });
 async function agrega() {
   const nombre = $("busca").value.replace(/\s+/g, " ").trim(); if (nombre.length < 2) return;
