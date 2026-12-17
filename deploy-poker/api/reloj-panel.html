@@ -68,6 +68,9 @@
   #jugadores li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3px 0 3px 10px; border-radius: 6px; }
   #jugadores li.manual:not(.pagado) { grid-template-columns: minmax(0, 1fr) auto auto; }
   #jugadores li.pagado { grid-template-columns: minmax(0, 1fr) 112px 116px 64px 84px; }
+  #calculadora { background: #1d1b0b; border-radius: 8px; padding: 12px 14px; margin: 14px 0 6px; }
+  #calculadora label { display: block; font-weight: 600; margin-bottom: 8px; }
+  #calc-fichas { margin: 10px 0 0; font-size: 18px; line-height: 1.4; } #calc-fichas b { color: var(--tinta); } #calc-fichas small { display: block; color: var(--tenue); font-size: 13px; margin-top: 4px; }
   #monto { background: #1d1b0b; border-radius: 8px; padding: 12px 14px; margin: 4px 0 8px; }
   #monto[hidden] { display: none; }
   #monto p { margin: 0; } #monto-quien { font-weight: 600; margin-bottom: 8px !important; }
@@ -176,6 +179,11 @@
         <h2>Entradas y recompras</h2>
         <div class="cifras" id="cifras"></div>
       </header>
+      <div id="calculadora">
+        <label for="calc-monto">Calculadora: ¿cuánta plata te pasaron?</label>
+        <input id="calc-monto" inputmode="numeric" placeholder="$ 5.000" autocomplete="off">
+        <p id="calc-fichas" role="status"></p>
+      </div>
       <div class="busca">
         <input type="search" id="busca" placeholder="Buscar o agregar a alguien" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Buscar o agregar a alguien">
         <p id="aviso-fichas" role="status"></p>
@@ -448,7 +456,7 @@ function pintaAjustes() {
 }
 function pintaFichas() {
   if (!vista) return;
-  pintaCifras(vista.cuentas); pintaJugadores(); pintaDesglose(); pintaSeparar(); pintaAjustes();
+  pintaCifras(vista.cuentas); pintaJugadores(); pintaDesglose(); pintaSeparar(); pintaAjustes(); pintaCalc();
   escribe("historial", vista.historial.map(h => `<li><span>${hora.format(new Date(h.t))}</span> ${esc(h.texto)} <span>· ${esc(h.quien.split("@")[0])}</span></li>`).join("") || `<li><span>Nada todavía.</span></li>`);
   if (avisoFichasHasta && Date.now() > avisoFichasHasta) { $("aviso-fichas").textContent = ""; avisoFichasHasta = 0; }
 }
@@ -480,14 +488,28 @@ $("ofrece").addEventListener("click", ev => { if (ev.target.closest("#agrega")) 
 let montoDe = "";
 const fichasPor = m => { const t = vista.desglose.reduce((s, f) => s + f.valor * f.cantidad, 0); return t && vista.precio ? Math.round(m * t / vista.precio) : m; };
 const plural = c => /[aeiouáéíóú]$/i.test(c) ? c + "s" : c + "es";
-function cuales(n) {
-  let r = n; const partes = [];
-  for (const f of [...vista.desglose].sort((a, b) => b.valor - a.valor)) {
-    const k = Math.floor(r / f.valor); if (!k) continue; r -= k * f.valor;
-    partes.push(`${k} ${f.color ? (k === 1 ? f.color : plural(f.color)) : "de " + miles(f.valor)}`);
-  }
-  return partes.join(", ") + (r ? ` y ${miles(r)} que no salen con estas fichas` : "");
+// which chips make n, largest first (fewest chips); `sencillo` breaks one of the largest into smaller ones, for a mix
+const ordenFichas = () => vista.desglose.filter(f => f.valor > 0).sort((a, b) => b.valor - a.valor);
+function reparte(n, d, desde = 0) { const k = d.map(() => 0); let r = n; for (let i = desde; i < d.length; i++) { k[i] = Math.floor(r / d[i].valor); r -= k[i] * d[i].valor; } return { k, r }; }
+function dice({ k, r }, d) {
+  const p = d.map((f, i) => k[i] ? `${k[i]} ${f.color ? (k[i] === 1 ? f.color : plural(f.color)) : "de " + miles(f.valor)}` : "").filter(Boolean);
+  return (p.length > 1 ? p.slice(0, -1).join(", ") + " y " + p.at(-1) : p[0] || "nada") + (r ? ` (sobran ${miles(r)} que no salen con estas fichas)` : "");
 }
+const cuales = n => { const d = ordenFichas(); return dice(reparte(n, d), d); };
+function sencillo(n) {
+  const d = ordenFichas(), a = reparte(n, d), i = a.k.findIndex(x => x > 0); if (i < 0 || i === d.length - 1) return "";
+  const b = reparte(d[i].valor + a.r, d, i + 1);
+  return dice({ k: a.k.map((x, j) => j < i ? x : j === i ? x - 1 : x + b.k[j]), r: b.r }, d);
+}
+function pintaCalc() {
+  if (!vista) return;
+  const m = num($("calc-monto").value), total = vista.desglose.reduce((s, f) => s + f.valor * f.cantidad, 0);
+  if (!(m > 0)) return escribe("calc-fichas", `Escribe el monto y te digo qué fichas pasarle.${total && vista.precio ? `<small>Misma proporción que la entrada: ${miles(total)} en fichas por ${pesos(vista.precio)}.</small>` : ""}`);
+  const f = fichasPor(m), otra = sencillo(f);
+  escribe("calc-fichas", `${pesos(m)} son <b>${miles(f)}</b> en fichas: <b>${esc(cuales(f))}</b>.${otra ? `<small>O con más chicas: ${esc(otra)}.</small>` : ""}`
+    + `<small>Para anotarlo en el pozo, usa "+ $" en la fila de la persona.</small>`);
+}
+$("calc-monto").addEventListener("input", pintaCalc);
 function pintaMonto() {
   const j = vista && vista.jugadores.find(x => x.id === montoDe); $("monto").hidden = !j; if (!j) return;
   $("monto-quien").textContent = `${j.nombre} compra fichas`;
