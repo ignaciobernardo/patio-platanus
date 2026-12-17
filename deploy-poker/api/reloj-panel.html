@@ -397,9 +397,12 @@ function pintaJugadores() {
   const ordenada = [...vista.jugadores].sort((a, b) => grupo(a) - grupo(b) || a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })).map(j => j.id);
   orden = ahora - tocado > 4000 || !orden.length ? ordenada : [...orden.filter(k => porId.has(k)), ...ordenada.filter(k => !orden.includes(k))];
   const palabras = normal($("busca").value).split(" ").filter(Boolean);
-  const lista = orden.map(k => porId.get(k)).filter(j => palabras.every(p => normal(j.nombre).includes(p)));
+  // who said they won't come (and hasn't paid) stays off the list unless searched for by name
+  const noVa = j => !j.entrada && j.asistencia === "no_va", ocultos = palabras.length ? 0 : vista.jugadores.filter(noVa).length;
+  const lista = orden.map(k => porId.get(k)).filter(j => palabras.length ? palabras.every(p => normal(j.nombre).includes(p)) : !noVa(j));
   const escrito = $("busca").value.replace(/\s+/g, " ").trim();
-  escribe("jugadores", lista.map(filaJugador).join("") || (palabras.length ? "" : `<li class="vacio">Todavía no hay personas aprobadas.</li>`));
+  escribe("jugadores", (lista.map(filaJugador).join("") || (palabras.length ? "" : `<li class="vacio">Todavía no hay personas aprobadas.</li>`))
+    + (ocultos ? `<li class="vacio">${ocultos === 1 ? "1 persona dijo que no va y no se muestra" : `${ocultos} personas dijeron que no van y no se muestran`}: búscalas por nombre si llegan.</li>` : ""));
   escribe("ofrece", !lista.length && escrito.length >= 2 ? `<p class="ayuda">No hay nadie con ese nombre en la lista.</p><button type="button" class="fuerte" id="agrega">Agregar a ${esc(escrito)}</button>` : "");
 }
 
@@ -422,7 +425,8 @@ const desgloseDe = () => filasFicha().filter(f => f.valor !== null && f.cantidad
 const buenas = () => desgloseDe().filter(f => Number.isInteger(f.valor) && f.valor > 0 && Number.isInteger(f.cantidad) && f.cantidad >= 0);
 function pintaSeparar() {                                      // from the inputs as they are, so it follows the typing
   const d = buenas(), total = d.reduce((s, f) => s + f.valor * f.cantidad, 0);
-  if (!bolsasPropias && document.activeElement !== $("bolsas") && $("bolsas").value !== String(vista.jugadores.length)) $("bolsas").value = vista.jugadores.length;
+  const van = vista.jugadores.filter(j => j.entrada || j.asistencia !== "no_va").length;
+  if (!bolsasPropias && document.activeElement !== $("bolsas") && $("bolsas").value !== String(van)) $("bolsas").value = van;
   const n = Math.max(0, Math.floor(num($("bolsas").value) || 0));
   escribe("por-entrada", d.length ? `Una entrada: <b>${miles(total)}</b> en fichas` : "Escribe las fichas de una entrada: valor y cantidad.");
   escribe("separar", d.length && n ? d.map(f => `<li>${miles(f.valor)}${f.color ? " " + esc(f.color) : ""}: ${f.cantidad} × ${n} = <b>${miles(f.cantidad * n)}</b></li>`).join("")
