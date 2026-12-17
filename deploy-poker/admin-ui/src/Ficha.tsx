@@ -45,7 +45,7 @@ export default function Ficha({ f, onCerrar, hacer, ocupado, correos, avisar }: 
       <div className="scroll-fino flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-5 pt-5 pb-10">
         <div className="flex flex-col gap-1">
           <p className="text-[20px] font-medium tracking-[-0.01em] text-ink">{f.nombre}</p>
-          <p className="text-[13px] text-ink-3">{f.correo} · se inscribió {hace(f.creado)}</p>
+          <p className="text-[13px] text-ink-3">{f.origen === "puerta" ? `${[f.rut, f.correo].filter(Boolean).join(" · ")}${f.rut || f.correo ? " · " : ""}agregado en la puerta ${hace(f.creado)}` : `${f.correo} · se inscribió ${hace(f.creado)}`}</p>
         </div>
 
         {f.eliminado ? (
@@ -66,6 +66,12 @@ export default function Ficha({ f, onCerrar, hacer, ocupado, correos, avisar }: 
             {f.admision === "error" && f.admision_detalle && <p className="text-[12.5px] text-red">{f.admision_detalle}</p>}
             {f.admision === "pendiente" && <p className="text-[12.5px] text-ink-3">El correo está saliendo; si Mailgun pide esperar, se reintenta solo.</p>}
             {acciones && <div className="flex flex-wrap items-center gap-2">{acciones}</div>}
+            {f.estado === "aprobado" && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button type="button" className={boton + " -ml-3"} disabled={ocupado} onClick={() => hacer(f.llego ? "no-llego" : "llego", [f.id])}><Icono size={14}>{f.llego ? G.volver : G.check}</Icono>{f.llego ? "Desmarcar llegada" : "Marcar que llegó"}</button>
+                {f.llego && <span className="text-[12.5px] text-ink-3">Llegó el {fechaHora(f.llego)}{f.llego_por ? ` · ${f.llego_por}` : ""}</span>}
+              </div>
+            )}
             {f.estado === "aprobado" && f.admision === "enviado" && f.asistencia === "" && f.confirmar_hasta && (
               <p className="text-[12.5px] text-ink-3">{nombreCorto} tiene hasta el {fechaHora(f.confirmar_hasta)} para confirmar. Le llegan recordatorios 6 h y 1 h antes.</p>
             )}
@@ -79,6 +85,7 @@ export default function Ficha({ f, onCerrar, hacer, ocupado, correos, avisar }: 
               <span className="truncate">{f.correo}</span>
               <button type="button" title="Copiar" onClick={() => copiar(f.correo)} className="ml-1 flex size-7 shrink-0 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"><Icono size={14}>{G.copiar}</Icono></button>
             </Dato>
+            {f.rut && <Dato etiqueta="RUT">{f.rut}</Dato>}
             <Dato etiqueta="Nivel de poker">{NIVELES[f.nivel] ?? f.nivel}</Dato>
             <Dato etiqueta="Soy">{f.rol ? mayus(f.rol) : <span className="text-ink-3">Nada marcado</span>}</Dato>
             <Dato etiqueta="LinkedIn">{f.linkedin ? li ? <a className="truncate text-accent hover:underline" href={li} target="_blank" rel="noopener noreferrer">{f.linkedin}</a> : <span className="truncate">{f.linkedin}</span> : <span className="text-ink-3">—</span>}</Dato>

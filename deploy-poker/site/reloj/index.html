@@ -17,7 +17,7 @@
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; background: var(--fondo); color: var(--tinta); transition: background .6s, color .6s; }
   body { font-family: "Ubuntu Sans", system-ui, sans-serif; font-feature-settings: "tnum"; overflow: hidden; -webkit-font-smoothing: antialiased; }
-  main { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; padding: max(3.4vh, 18px) max(3.2vw, 20px); }
+  main { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto auto; padding: max(3.4vh, 18px) max(3.2vw, 20px); }
   .logo { width: min(15vw, 26vh); aspect-ratio: 576 / 112; background: var(--tinta); -webkit-mask: url("/logo.svg") left center / contain no-repeat; mask: url("/logo.svg") left center / contain no-repeat; transition: background .6s; }
   .centro { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 0; }
   #etiqueta { font-size: min(3.4vw, 5.4vh); font-weight: 500; color: var(--tenue); letter-spacing: .01em; }
@@ -27,6 +27,11 @@
   html.detenido #tiempo { color: var(--tenue); }
   footer { display: flex; justify-content: space-between; align-items: baseline; gap: 4vw; font-size: min(2.6vw, 4.2vh); font-weight: 500; color: var(--tenue); }
   footer b { font-weight: 700; color: var(--tinta); }
+  /* the table, in one quiet line under the footer: how many play, the average stack, the pot. Only counts (GET /api/reloj never has a name),
+     and only while the organisers leave it on in the panel */
+  #mesa { font-size: min(1.9vw, 3vh); font-weight: 500; color: var(--tenue); text-align: center; margin-top: 1.3vh; white-space: nowrap; }
+  #mesa:empty { display: none; }
+  #mesa b { font-weight: 600; color: var(--tinta); }
   #pista { position: fixed; left: 0; right: 0; bottom: max(1.2vh, 8px); text-align: center; font-size: 13px; color: var(--tenue); opacity: .9; pointer-events: none; transition: opacity .4s; }
   html.listo #pista, :fullscreen #pista { opacity: 0; }
   html.quieto, html.quieto * { cursor: none; }
@@ -34,8 +39,32 @@
     #etiqueta { font-size: 6vw; } #tiempo { font-size: 30vw; } #ciegas { font-size: 15vw; }
     html.descanso #ciegas { font-size: 6vw; }
     footer { flex-direction: column; align-items: center; gap: 1.2vh; font-size: 4.4vw; text-align: center; }
+    #mesa { font-size: 3.4vw; margin-top: 2vh; white-space: normal; }
     .logo { width: 34vw; }
   }
+  /* Every 3 minutes, for 12 seconds, a yellow sweep crosses the screen and leaves the sheet "Cuánto vale cada ficha": the chips of one entry as the
+     organisers wrote them in the panel (GET /api/reloj `fichas`), smallest first. Never in a level's last 75 seconds or first 20, so the change of
+     blinds is always on the clock. ?fichas keeps the sheet up (to check it). */
+  #lamina { position: fixed; inset: 0; z-index: 2; background: #0A0A0A; color: #FFEC40; display: grid; grid-template-rows: auto auto 1fr auto; padding: max(3.4vh, 18px) max(3.2vw, 20px); visibility: hidden; }
+  html.lamina #lamina { visibility: visible; }
+  #lamina .logo { background: #FFEC40; }
+  #lamina h2 { font-size: min(7.4vw, 11.5vh); font-weight: 750; font-stretch: 75%; line-height: 1; text-align: center; margin-top: 2.2vh; letter-spacing: -.005em; }
+  #fichas { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 5vh min(4.4vw, 7vh); min-height: 0; }
+  .f { display: flex; flex-direction: column; align-items: center; gap: 2.2vh; }
+  .chip { --c: #888; --borde: #fff; --tinta-chip: #fff; width: min(14vw, 25vh); aspect-ratio: 1; border-radius: 50%; position: relative; display: grid; place-items: center;
+    background: repeating-conic-gradient(from 7.5deg, var(--borde) 0 15deg, var(--c) 15deg 45deg);
+    box-shadow: 0 0 0 max(2px, .35vh) rgba(255, 255, 255, .22), 0 1.6vh 3.4vh rgba(0, 0, 0, .7); }
+  .chip::before { content: ""; position: absolute; inset: 15%; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 max(2px, .3vh) var(--borde) inset; }
+  .chip b { position: relative; font-size: calc(min(3.3vw, 5.8vh) * var(--k, 1)); font-weight: 750; font-stretch: 75%; color: var(--tinta-chip); letter-spacing: -.01em; }
+  .f span { display: flex; flex-direction: column; align-items: center; font-size: min(2.4vw, 4vh); font-weight: 600; color: #FFEC40; text-align: center; }
+  .f small { display: block; font-size: min(1.7vw, 2.8vh); font-weight: 500; color: #7A6E1E; text-align: center; margin-top: .3vh; }
+  #stack { font-size: min(2.6vw, 4.2vh); font-weight: 500; color: #7A6E1E; text-align: center; }
+  #stack b { color: #FFEC40; font-weight: 700; }
+  #barrido { position: fixed; inset: 0; z-index: 3; background: #FFEC40; transform: translateX(101%); pointer-events: none; }
+  #barrido.va { animation: barre .9s cubic-bezier(.7, 0, .3, 1) both; }
+  @keyframes barre { 0% { transform: translateX(101%); } 46%, 54% { transform: translateX(0); } 100% { transform: translateX(-101%); } }
+  @media (prefers-reduced-motion: reduce) { #barrido.va { animation: none; } }
+  @media (orientation: portrait) { #lamina h2 { font-size: 10vw; } .chip { width: 26vw; } .chip b { font-size: calc(6vw * var(--k, 1)); } .f span { font-size: 4.4vw; } .f small { font-size: 3.2vw; } #stack { font-size: 4vw; } }
 </style>
 </head>
 <body>
@@ -47,8 +76,11 @@
     <p id="ciegas">&nbsp;</p>
   </div>
   <footer><span id="siguiente"></span><span id="proximo"></span></footer>
+  <p id="mesa"></p>
 </main>
 <p id="pista">Clic para pantalla completa y sonido</p>
+<section id="lamina" aria-hidden="true"><div class="logo" role="img" aria-label="Platanus"></div><h2>Cuánto vale cada ficha</h2><div id="fichas"></div><p id="stack"></p></section>
+<div id="barrido"></div>
 <script>
 "use strict";
 // The same rules as api/reloj.mjs: a running level ends at `fin`, a stopped one keeps `resta`; past `fin` it is a later level.
@@ -65,7 +97,7 @@ const ciegas = n => `${miles(n.chica)} / ${miles(n.grande)}`;
 const reloj = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`; };
 const enMin = ms => { const m = Math.ceil(ms / 60e3); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
 
-let estado = null, desfase = 0, mejorIda = Infinity, anterior = null;
+let estado = null, desfase = 0, mejorIda = Infinity, anterior = null, mesaHtml = "";
 const $ = id => document.getElementById(id), raiz = document.documentElement;
 if (new URLSearchParams(location.search).has("vista")) raiz.classList.add("listo");   // the small copy inside the panel: no hint
 function escribe(el, t) { if (el.textContent !== t) el.textContent = t; }
@@ -95,7 +127,39 @@ function pinta() {
   let hasta = resta, k = e.i + 1;                              // time to the next break: what is left of this level and the full ones before it
   while (k < e.niveles.length && !e.niveles[k].descanso) hasta += dur(e.niveles[k++]);
   $("proximo").innerHTML = !n.descanso && k < e.niveles.length && k > e.i + 1 ? `Descanso en <b>${enMin(hasta)}</b>` : "";
+  const m = estado.mesa, mesa = m ? [`<b>${miles(m.vivos)}</b> jugando`, m.promedio ? `promedio <b>${miles(m.promedio)}</b>` : "", `pozo <b>$${miles(m.pozo)}</b>`].filter(Boolean).join(" · ") : "";
+  if (mesa !== mesaHtml) { $("mesa").innerHTML = mesa; mesaHtml = mesa; }
+  lamina(e, n, resta, ahora);
   suena(e, resta);
+}
+
+// The chip sheet. Colors by the name the organisers wrote (roja, blanca, verde, azul, negra…); an unknown one is grey with its name under it.
+const COLORES = [[/^roj|^red/, "#D7262E", "#fff", "#fff"], [/^blan|^whit/, "#F2F2F2", "#2563EB", "#0A0A0A"], [/^verd|^gree/, "#1F9D55", "#fff", "#fff"],
+  [/^azu|^blu/, "#2563EB", "#fff", "#fff"], [/^negr|^blac/, "#161616", "#fff", "#fff"], [/^amar|^yell/, "#FFEC40", "#0A0A0A", "#0A0A0A"],
+  [/^mor|^viol|^purp/, "#7C3AED", "#fff", "#fff"], [/^nar|^oran/, "#F97316", "#fff", "#fff"], [/^ros|^pink/, "#EC4899", "#fff", "#fff"]];
+const sinTilde = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+let laminaClave = "", enLamina = false, cambio = 0;
+const fija = new URLSearchParams(location.search).has("fichas");
+function lamina(e, n, resta, ahora) {
+  const fs = estado.fichas || [];
+  const clave = JSON.stringify(fs);
+  if (clave !== laminaClave) {
+    laminaClave = clave;
+    $("fichas").innerHTML = fs.map(f => {
+      const c = COLORES.find(([re]) => re.test(sinTilde(f.color || ""))) || [null, "#8A8A8A", "#fff", "#fff"];
+      const nombre = f.color ? f.color.charAt(0).toUpperCase() + f.color.slice(1) : "";
+      return `<div class="f"><div class="chip" style="--c:${c[1]};--borde:${c[2]};--tinta-chip:${c[3]}"><b style="--k:${[1, 1, 1, 1, 1, .84, .66, .56, .5][Math.min(8, miles(f.valor).length + 1)]}">$${miles(f.valor)}</b></div><span>${esc(nombre)}<small>${f.cantidad} en tu stack</small></span></div>`;
+    }).join("");
+    const total = fs.reduce((s, f) => s + f.valor * f.cantidad, 0), cuantas = fs.reduce((s, f) => s + f.cantidad, 0);
+    $("stack").innerHTML = total ? `Cada entrada: <b>${miles(total)}</b> en <b>${cuantas}</b> fichas` : "";
+  }
+  const ciclo = (ahora / 1000) % 180, entra = dur(n) - resta;
+  const ver = fs.length > 0 && (fija || (ciclo < 12 && (!e.corre || (resta > 75e3 && entra > 20e3))));
+  if (ver === enLamina || Date.now() - cambio < 1000) return;
+  enLamina = ver; cambio = Date.now();
+  const b = $("barrido"); b.classList.remove("va"); void b.offsetWidth; b.classList.add("va");
+  setTimeout(() => raiz.classList.toggle("lamina", enLamina), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 430);
 }
 
 // Sound: Web Audio, no files. Three tones when the level changes, one when a minute is left. Browsers allow it after a click on the page.

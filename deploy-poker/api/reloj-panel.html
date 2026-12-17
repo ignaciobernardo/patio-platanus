@@ -46,6 +46,69 @@
   .fila button.si { color: var(--tinta); }
   @media (hover: hover) { #filas tr:not(:hover):not(:focus-within) .ocultable:not(.si) { opacity: 0; } }
   .pie { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+  /* Entries and rebuys: phone-first, for an organiser at the door. One tap per action; undoing takes a second tap within 3 s, like "¿Quitar?" above.
+     The list, the search and the numbers on the left (first on a phone); the chips, the prices and the last changes on the right. */
+  .entradas { grid-column: 1 / -1; display: grid; gap: 28px 40px; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; margin-top: 16px; }
+  @media (max-width: 900px) { .entradas { grid-template-columns: 1fr; } }
+  .entradas > header { display: block; }
+  .cifras { display: flex; flex-wrap: wrap; gap: 10px 32px; margin-top: 2px; }
+  .cifras div { display: flex; flex-direction: column; min-width: 0; }
+  .cifras b { font-size: 36px; font-weight: 750; font-stretch: 75%; line-height: 1.05; color: var(--tinta); white-space: nowrap; }
+  .cifras span { font-size: 13px; color: var(--tenue); }
+  .busca { position: sticky; top: 0; z-index: 2; background: var(--fondo); padding: 8px 0 6px; }
+  .busca input { min-height: 52px; font-size: 18px; }
+  #aviso-fichas { min-height: 20px; margin-top: 6px; color: var(--tinta); font-size: 15px; }
+  #ofrece { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 4px 0 10px; }
+  #ofrece:empty { display: none; }
+  #jugadores { list-style: none; padding: 0; display: grid; gap: 2px; }
+  #jugadores li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3px 0 3px 10px; border-radius: 6px; }
+  #jugadores li.manual:not(.pagado) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  #jugadores li.pagado { grid-template-columns: minmax(0, 1fr) 112px 116px 84px; }
+  #jugadores li.nuevo { background: #1d1b0b; }
+  .nombre { overflow-wrap: anywhere; line-height: 1.25; }
+  .nombre small { display: block; color: var(--tenue); font-size: 13px; }
+  li.fuera .nombre { color: var(--tenue); }
+  #jugadores button { padding: 0 12px; }
+  #jugadores button.pago { background: transparent; color: var(--tinta); }
+  #jugadores button.pago:hover { background: var(--campo); }
+  #jugadores button.tope { background: transparent; color: var(--tenue); }
+  #jugadores button.leve { background: transparent; color: var(--tenue); font-weight: 500; }
+  #jugadores button.leve:hover { background: var(--campo); color: var(--texto); }
+  #jugadores li.fuera button.leve { color: var(--tinta); }
+  #jugadores button.armado { background: #1d1b0b; color: var(--tinta); }
+  #jugadores li.ocupado button { opacity: .5; }
+  .vacio { color: var(--tenue); padding: 8px 10px; }
+  h3 { font-size: 15px; font-weight: 700; margin: 0 0 10px; }
+  .lado { display: grid; gap: 32px; }
+  #desglose td { padding: 3px 4px 3px 0; }
+  #desglose input.valor { max-width: 96px; } #desglose input.cantidad { max-width: 76px; }
+  #desglose td.sub { color: var(--tenue); white-space: nowrap; text-align: right; padding-left: 6px; }
+  #desglose td:last-child { width: 44px; }
+  #desglose button { min-height: 44px; min-width: 44px; padding: 0 10px; background: transparent; color: var(--tenue); font-weight: 500; }
+  #desglose button:hover { background: var(--campo); color: var(--texto); }
+  .total { margin-top: 10px; font-size: 15px; } .total b { color: var(--tinta); }
+  .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .campos.tres { grid-template-columns: repeat(3, 1fr); margin-top: 10px; }
+  .campos label { display: grid; gap: 4px; font-size: 13px; color: var(--tenue); }
+  .campos input { font-size: 16px; }
+  .separar { margin-top: 18px; }
+  .separar .campos { grid-template-columns: 120px; }
+  #separar { list-style: none; padding: 0; margin-top: 10px; display: grid; gap: 4px; font-size: 15px; }
+  #separar b { color: var(--tinta); font-weight: 700; }
+  #premios { margin-top: 10px; font-size: 15px; min-height: 21px; } #premios b { color: var(--tinta); }
+  #mostrar { margin-top: 14px; }
+  details.cambios summary { cursor: pointer; font-weight: 700; font-size: 15px; min-height: 44px; display: flex; align-items: center; }
+  #historial { list-style: none; padding: 0; display: grid; gap: 6px; font-size: 14px; }
+  #historial span { color: var(--tenue); }
+  @media (max-width: 560px) {
+    .cifras { display: grid; grid-template-columns: repeat(3, max-content); gap: 8px 26px; } .cifras b { font-size: 30px; }
+    #jugadores li.pagado { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0 6px; }
+    #jugadores li.pagado .nombre { grid-column: 1 / -1; padding-left: 10px; }
+    #jugadores li:not(.pagado) { padding-left: 10px; }
+    #jugadores button { padding: 0 8px; }
+    #desglose input.valor { max-width: 74px; } #desglose input.cantidad { max-width: 58px; }
+  }
   @media (max-width: 560px) {
     .mandos { grid-template-columns: repeat(2, 1fr); } .mandos .fuerte { grid-column: 1 / -1; grid-row: 1; min-height: 60px; font-size: 18px; }
     td.num { width: 30px; padding-left: 6px; } .fila { gap: 0; } .fila button { min-width: 40px; padding: 0 6px; } .fila button.solo-ancho { display: none; }
@@ -87,6 +150,58 @@
       <button id="agregar">Agregar nivel</button>
       <button id="agregar-descanso">Agregar descanso</button>
       <button id="original">Volver a la estructura original</button>
+    </div>
+  </section>
+
+  <section class="entradas" aria-label="Entradas y recompras">
+    <div>
+      <header>
+        <h2>Entradas y recompras</h2>
+        <div class="cifras" id="cifras"></div>
+      </header>
+      <div class="busca">
+        <input type="search" id="busca" placeholder="Buscar o agregar a alguien" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Buscar o agregar a alguien">
+        <p id="aviso-fichas" role="status"></p>
+      </div>
+      <div id="ofrece"></div>
+      <ul id="jugadores" aria-label="Jugadores"></ul>
+    </div>
+
+    <div class="lado">
+      <div>
+        <h3>Fichas por entrada</h3>
+        <table>
+          <thead><tr><th>Valor</th><th>Cantidad</th><th>Color</th><th></th><th></th></tr></thead>
+          <tbody id="desglose"></tbody>
+        </table>
+        <div class="pie"><button id="agrega-ficha" type="button">Agregar ficha</button></div>
+        <p class="total" id="por-entrada"></p>
+        <div class="separar">
+          <h3>Para separar</h3>
+          <div class="campos"><label>Bolsas <input id="bolsas" inputmode="numeric" aria-label="Cuántas bolsas"></label></div>
+          <ul id="separar"></ul>
+        </div>
+      </div>
+
+      <div id="ajustes">
+        <h3>Precio y premios</h3>
+        <div class="campos">
+          <label>Entrada y recompra ($) <input id="precio" inputmode="numeric"></label>
+          <label>Recompras por persona <input id="max-recompras" inputmode="numeric"></label>
+        </div>
+        <div class="campos tres">
+          <label>1° (%) <input data-lugar="0" inputmode="numeric"></label>
+          <label>2° (%) <input data-lugar="1" inputmode="numeric"></label>
+          <label>3° (%) <input data-lugar="2" inputmode="numeric"></label>
+        </div>
+        <p id="premios"></p>
+        <button id="mostrar" type="button"></button>
+      </div>
+
+      <details class="cambios">
+        <summary>Últimos cambios</summary>
+        <ol id="historial"></ol>
+      </details>
     </div>
   </section>
 </div>
@@ -189,16 +304,181 @@ $("original").addEventListener("click", ev => {
   b.dataset.seguro = ""; b.textContent = "Volver a la estructura original"; manda({ accion: "original" });
 });
 addEventListener("keydown", ev => {
-  if (!estado || ev.target.matches("input, textarea") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (!estado || ev.target.matches("input, textarea") || ev.target.closest?.(".entradas") || ev.metaKey || ev.ctrlKey || ev.altKey) return;   // a key on a player's button is that button's
   if (ev.code === "Space") { ev.preventDefault(); marcha(); }
   else if (ev.key === "ArrowRight") { ev.preventDefault(); manda({ accion: "siguiente" }); }
   else if (ev.key === "ArrowLeft") { ev.preventDefault(); manda({ accion: "anterior" }); }
 });
 
+// ---- Entries and rebuys. The view comes whole from GET /admin/api/fichas, every 2 s like the clock, and from the answer to each tap.
+// `n` only grows on the server, so an answer that arrives late never takes the list back. Rows never move under a finger: after a tap
+// the order waits 4 s before paid people sink below the unpaid ones. Nothing typed is ever re-rendered away (the pintaFilas rule).
+let vista = null, tomadaN = -1, armado = null, tocado = 0, orden = [], nuevo = "", bolsasPropias = false, avisoFichasHasta = 0;
+const enCurso = new Set(), pintado = new Map();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const normal = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const pesos = n => "$" + miles(n);
+const num = v => { const t = String(v ?? "").replace(/[.\s$%]/g, ""); return t === "" ? null : Number(t); };   // "25.000" → 25000, "" → null
+const hora = new Intl.DateTimeFormat("es-CL", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "America/Santiago" });
+const escribe = (id, html) => { if (pintado.get(id) !== html) { $(id).innerHTML = html; pintado.set(id, html); } };
+const tecleando = sel => !!document.activeElement?.closest?.(sel);
+function avisoFichas(t) { $("aviso-fichas").textContent = t; avisoFichasHasta = Date.now() + 5000; }
+
+function tomaFichas(v) { if (!v || !Array.isArray(v.jugadores) || v.n < tomadaN) return; tomadaN = v.n; vista = v; pintaFichas(); }
+async function leeFichas() {
+  try {
+    const r = await fetch("/admin/api/fichas", { cache: "no-store" });
+    if (r.status === 401) { location.href = "/admin/login"; return; }
+    if (r.ok) tomaFichas(await r.json());
+  } catch {}
+}
+async function mandaFichas(cuerpo, id) {                       // → true when it was saved
+  if (id) enCurso.add(id); pintaFichas();
+  try {
+    const r = await fetch("/admin/api/fichas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
+    if (r.status === 401) { location.href = "/admin/login"; return false; }
+    const v = await r.json(); tomaFichas(v);
+    if (!r.ok) { avisoFichas(v.error || "No se pudo guardar."); return false; }
+    return true;
+  } catch { avisoFichas("Sin conexión: no se guardó. Prueba de nuevo."); return false; }
+  finally { if (id) enCurso.delete(id); pintaFichas(); }
+}
+
+function pintaCifras(c) {
+  const cifra = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`;
+  escribe("cifras", cifra(c.vivos, "jugando") + cifra(c.entradas, c.entradas === 1 ? "entrada" : "entradas") + cifra(c.recompras, c.recompras === 1 ? "recompra" : "recompras")
+    + cifra(pesos(c.pozo), "pozo") + cifra(c.promedio === null ? "—" : miles(c.promedio), "promedio"));
+}
+
+// unpaid first (who arrived, confirmed or came in at the door before the rest), then paid
+const grupo = j => j.entrada ? 2 : j.manual || j.puerta || j.llego || j.asistencia === "confirmado" ? 0 : 1;
+const nota = j => [j.manual || j.puerta ? "agregado en la puerta" : j.fueraDeLista ? "ya no está en las inscripciones" : j.entrada ? "" : j.llego ? "llegó"
+  : j.asistencia === "confirmado" ? "" : j.asistencia === "no_va" ? "dijo que no va" : "no confirmó", j.fuera ? "fuera" : ""].filter(Boolean).join(" · ");
+function filaJugador(j) {
+  const listo = h => armado && armado.k === j.id + ":" + h, max = vista.maxRecompras, n = nota(j);
+  const boton = (h, clase, t, extra = "") => `<button type="button" data-hace="${h}" class="${clase}${listo(h) ? " armado" : ""}"${extra}>${listo(h) ? (h === "quitar" ? "¿Quitar?" : "¿Deshacer?") : t}</button>`;
+  const clases = [j.entrada && "pagado", j.fuera && "fuera", j.manual && "manual", enCurso.has(j.id) && "ocupado", nuevo === j.id && "nuevo"].filter(Boolean).join(" ");
+  const nombre = `<span class="nombre">${esc(j.nombre)}${n ? `<small>${n}</small>` : ""}</span>`;
+  if (!j.entrada) return `<li data-j="${j.id}" class="${clases}">${nombre}${j.manual ? boton("quitar", "leve", "Quitar") : ""}${boton("entrada", "fuerte", "Cobrar entrada")}</li>`;
+  const tope = j.recompras >= max;
+  const recompra = max === 0 ? boton("recompra", "tope", "Sin recompra", " disabled")
+    : boton("recompra", tope ? "tope" : "", tope ? (j.recompras === 1 ? "Recompró" : `Recompró ${j.recompras}`) : j.recompras ? `Recompra ${j.recompras + 1}` : "Recompra");
+  return `<li data-j="${j.id}" class="${clases}">${nombre}${boton("entrada", "pago", "Pagó")}${recompra}${boton("fuera", "leve", j.fuera ? "Volver" : "Fuera")}</li>`;
+}
+function pintaJugadores() {
+  const ahora = Date.now(), porId = new Map(vista.jugadores.map(j => [j.id, j]));
+  if (armado && ahora >= armado.hasta) armado = null;
+  const ordenada = [...vista.jugadores].sort((a, b) => grupo(a) - grupo(b) || a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" })).map(j => j.id);
+  orden = ahora - tocado > 4000 || !orden.length ? ordenada : [...orden.filter(k => porId.has(k)), ...ordenada.filter(k => !orden.includes(k))];
+  const palabras = normal($("busca").value).split(" ").filter(Boolean);
+  const lista = orden.map(k => porId.get(k)).filter(j => palabras.every(p => normal(j.nombre).includes(p)));
+  const escrito = $("busca").value.replace(/\s+/g, " ").trim();
+  escribe("jugadores", lista.map(filaJugador).join("") || (palabras.length ? "" : `<li class="vacio">Todavía no hay personas aprobadas.</li>`));
+  escribe("ofrece", !lista.length && escrito.length >= 2 ? `<p class="ayuda">No hay nadie con ese nombre en la lista.</p><button type="button" class="fuerte" id="agrega">Agregar a ${esc(escrito)}</button>` : "");
+}
+
+// one entry's stack: rows of value × count (+ colour). A row without its value or its count is still being written: it waits in the inputs
+function filaFicha(f) {
+  const sub = f ? miles(f.valor * f.cantidad) : "";
+  return `<tr><td><input class="valor" inputmode="numeric" data-campo="valor" value="${f ? miles(f.valor) : ""}" placeholder="25" aria-label="Valor de la ficha"></td>`
+    + `<td><input class="cantidad" inputmode="numeric" data-campo="cantidad" value="${f ? f.cantidad : ""}" placeholder="8" aria-label="Cuántas por entrada"></td>`
+    + `<td><input data-campo="color" value="${f ? esc(f.color) : ""}" placeholder="Color" maxlength="24" aria-label="Color"></td>`
+    + `<td class="sub">${sub}</td><td><button type="button" data-quita-ficha aria-label="Quitar esta ficha">×</button></td></tr>`;
+}
+function pintaDesglose() {
+  const firma = JSON.stringify(vista.desglose);
+  if (pintado.get("desglose") === firma || tecleando("#desglose")) return;   // never under the cursor of someone typing
+  $("desglose").innerHTML = vista.desglose.map(filaFicha).join("") || filaFicha(null);   // nothing written yet: one blank row to start
+  pintado.set("desglose", firma);
+}
+const filasFicha = () => [...$("desglose").children].map(tr => { const v = c => tr.querySelector(`[data-campo="${c}"]`).value; return { valor: num(v("valor")), cantidad: num(v("cantidad")), color: v("color").trim() }; });
+const desgloseDe = () => filasFicha().filter(f => f.valor !== null && f.cantidad !== null);   // to send: odd numbers are left to the server to refuse
+const buenas = () => desgloseDe().filter(f => Number.isInteger(f.valor) && f.valor > 0 && Number.isInteger(f.cantidad) && f.cantidad >= 0);
+function pintaSeparar() {                                      // from the inputs as they are, so it follows the typing
+  const d = buenas(), total = d.reduce((s, f) => s + f.valor * f.cantidad, 0);
+  if (!bolsasPropias && document.activeElement !== $("bolsas") && $("bolsas").value !== String(vista.jugadores.length)) $("bolsas").value = vista.jugadores.length;
+  const n = Math.max(0, Math.floor(num($("bolsas").value) || 0));
+  escribe("por-entrada", d.length ? `Una entrada: <b>${miles(total)}</b> en fichas` : "Escribe las fichas de una entrada: valor y cantidad.");
+  escribe("separar", d.length && n ? d.map(f => `<li>${miles(f.valor)}${f.color ? " " + esc(f.color) : ""}: ${f.cantidad} × ${n} = <b>${miles(f.cantidad * n)}</b></li>`).join("")
+    + `<li>${n} ${n === 1 ? "bolsa" : "bolsas"} de ${miles(total)}: <b>${miles(total * n)}</b> en fichas</li>` : "");
+}
+
+function pintaAjustes() {
+  const v = vista, firma = JSON.stringify([v.precio, v.maxRecompras, v.reparto]);
+  if (pintado.get("ajustes") !== firma && !tecleando("#ajustes input")) {
+    $("precio").value = miles(v.precio); $("max-recompras").value = v.maxRecompras;
+    document.querySelectorAll("[data-lugar]").forEach(i => { i.value = v.reparto[+i.dataset.lugar] ?? ""; });
+    pintado.set("ajustes", firma);
+  }
+  escribe("premios", v.cuentas.premios ? v.cuentas.premios.map((p, k) => `${k + 1}° <b>${pesos(p)}</b>`).join(" · ") : `<span class="ayuda">Sin reparto. Tres porcentajes que sumen 100.</span>`);
+  escribe("mostrar", v.mostrar ? "Se muestra en la pantalla" : "No se muestra en la pantalla");
+}
+function pintaFichas() {
+  if (!vista) return;
+  pintaCifras(vista.cuentas); pintaJugadores(); pintaDesglose(); pintaSeparar(); pintaAjustes();
+  escribe("historial", vista.historial.map(h => `<li><span>${hora.format(new Date(h.t))}</span> ${esc(h.texto)} <span>· ${esc(h.quien.split("@")[0])}</span></li>`).join("") || `<li><span>Nada todavía.</span></li>`);
+  if (avisoFichasHasta && Date.now() > avisoFichasHasta) { $("aviso-fichas").textContent = ""; avisoFichasHasta = 0; }
+}
+
+$("jugadores").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-hace]"); if (!b || b.disabled) return;
+  const id = b.closest("li").dataset.j, h = b.dataset.hace, j = vista.jugadores.find(x => x.id === id);
+  if (!j || enCurso.has(id)) return;                           // one tap at a time per person: a double tap never makes two rebuys
+  tocado = Date.now();
+  const segunda = armado && armado.k === id + ":" + h && Date.now() < armado.hasta;
+  const arma = () => { armado = { k: id + ":" + h, hasta: Date.now() + 3000 }; pintaFichas(); };   // undoing takes a second tap within 3 s
+  armado = null;
+  if (h === "entrada") return !j.entrada ? mandaFichas({ accion: "entrada", jugador: id, valor: true }, id) : segunda ? mandaFichas({ accion: "entrada", jugador: id, valor: false }, id) : arma();
+  if (h === "recompra") return j.recompras < vista.maxRecompras ? mandaFichas({ accion: "recompra", jugador: id, delta: 1 }, id) : segunda ? mandaFichas({ accion: "recompra", jugador: id, delta: -1 }, id) : arma();
+  if (h === "fuera") return mandaFichas({ accion: "fuera", jugador: id, valor: !j.fuera }, id);
+  if (h === "quitar") return segunda ? mandaFichas({ accion: "quitar", jugador: id }, id) : arma();
+});
+async function agrega() {
+  const nombre = $("busca").value.replace(/\s+/g, " ").trim(); if (nombre.length < 2) return;
+  if (!await mandaFichas({ accion: "agregar", nombre })) return;
+  const j = vista.jugadores.find(x => x.manual && normal(x.nombre) === normal(nombre));
+  $("busca").value = j ? j.nombre : ""; nuevo = j ? j.id : ""; tocado = Date.now(); pintaFichas();   // the new row alone on screen, ready for "Cobrar entrada"
+  setTimeout(() => { nuevo = ""; pintaFichas(); }, 4000);
+}
+$("ofrece").addEventListener("click", ev => { if (ev.target.closest("#agrega")) agrega(); });
+$("busca").addEventListener("input", () => pintaFichas());
+$("busca").addEventListener("keydown", ev => {
+  if (ev.key === "Escape") { $("busca").value = ""; pintaFichas(); }
+  if (ev.key === "Enter") { ev.preventDefault(); pintaFichas(); $("agrega")?.focus(); }   // nobody by that name: the offer to add them, one more tap
+});
+
+$("desglose").addEventListener("input", ev => {                // the row's subtotal and the bags follow the typing; saving waits for the change
+  const tr = ev.target.closest("tr"), v = c => num(tr.querySelector(`[data-campo="${c}"]`).value), a = v("valor"), c = v("cantidad");
+  tr.querySelector(".sub").textContent = Number.isInteger(a) && Number.isInteger(c) ? miles(a * c) : "";
+  pintaSeparar();
+});
+const guardaDesglose = () => mandaFichas({ accion: "ajustes", desglose: desgloseDe() });
+$("desglose").addEventListener("change", guardaDesglose);
+$("desglose").addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target.matches("input")) ev.target.blur(); });
+$("desglose").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-quita-ficha]"); if (!b) return;
+  b.closest("tr").remove(); if (!$("desglose").children.length) $("desglose").insertAdjacentHTML("beforeend", filaFicha(null));
+  pintaSeparar(); guardaDesglose();
+});
+$("agrega-ficha").addEventListener("click", () => { $("desglose").insertAdjacentHTML("beforeend", filaFicha(null)); $("desglose").lastElementChild.querySelector("input").focus(); });
+$("bolsas").addEventListener("input", () => { bolsasPropias = $("bolsas").value.trim() !== ""; pintaSeparar(); });
+
+$("precio").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", precio: num($("precio").value) }); });
+$("max-recompras").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", maxRecompras: num($("max-recompras").value) }); });
+document.querySelectorAll("[data-lugar]").forEach(i => i.addEventListener("change", () => {   // the split goes when all three are written, or all three are empty
+  const p = [...document.querySelectorAll("[data-lugar]")].map(x => num(x.value));
+  if (p.every(x => x === null)) { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", reparto: [] }); }
+  else if (p.every(x => x !== null)) { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", reparto: p }); }
+}));
+$("ajustes").addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target.matches("input")) ev.target.blur(); });
+$("mostrar").addEventListener("click", () => mandaFichas({ accion: "ajustes", mostrar: !vista.mostrar }));
+document.querySelector(".entradas").addEventListener("focusout", () => setTimeout(pintaFichas, 0));
+
 const escala = () => { const v = $("vista"); v.querySelector("iframe").style.transform = `scale(${v.clientWidth / 1920})`; };
 addEventListener("resize", escala); escala();
-document.addEventListener("visibilitychange", () => { if (!document.hidden) lee(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { lee(); leeFichas(); } });
 lee(); setInterval(lee, 2000); setInterval(pinta, 250);
+leeFichas(); setInterval(leeFichas, 2000); setInterval(pintaFichas, 250);
 </script>
 </body>
 </html>

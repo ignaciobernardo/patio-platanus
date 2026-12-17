@@ -579,7 +579,7 @@ test("el admin nuevo: su página y sus archivos, y una API con las mismas reglas
   await quieto(); await inscribe({ nombre: "Vale Soto", correo: "vale@ejemplo.com" }); await quieto(); const id = await idDe("vale@ejemplo.com");
   const datos = async () => (await fetch(base + "/admin/api/datos", { headers: auth })).json();
   let d = await datos(); assert.equal(d.yo, "admin@platan.us"); assert.equal(d.puestos, 24); assert.equal(d.correos, true);
-  assert.deepEqual(Object.keys(d.filas.find(f => f.id === id)).sort(), ["admision", "admision_detalle", "admision_fecha", "alimentacion", "asistencia", "asistencia_fecha", "aviso", "aviso_detalle", "confirmar_hasta", "correo", "creado", "eliminado", "eliminado_por", "enlace", "estado", "estado_fecha", "estado_por", "id", "linkedin", "nivel", "nombre", "recordatorios", "rol", "x"]);
+  assert.deepEqual(Object.keys(d.filas.find(f => f.id === id)).sort(), ["admision", "admision_detalle", "admision_fecha", "alimentacion", "asistencia", "asistencia_fecha", "aviso", "aviso_detalle", "confirmar_hasta", "correo", "creado", "eliminado", "eliminado_por", "enlace", "estado", "estado_fecha", "estado_por", "id", "linkedin", "llego", "llego_por", "nivel", "nombre", "origen", "recordatorios", "rol", "rut", "x"]);
   const api = (accion, ids, extra = { origin: base }) => fetch(base + "/admin/api/accion", { method: "POST", headers: { "content-type": "application/json", ...auth, ...extra }, body: JSON.stringify({ accion, ids }) });
   assert.equal((await api("aprobar", [id], { origin: "https://otro.ejemplo" })).status, 403);
   assert.equal((await api("aprobar", [id], {})).status, 403);                               // a call that does not say where it comes from
@@ -628,7 +628,7 @@ test("reloj: se lee sin sesión; solo un admin lo cambia, desde el mismo sitio",
   const r = await fetch(base + "/api/reloj");
   assert.equal(r.status, 200); assert.equal(r.headers.get("cache-control"), "no-store");
   const e = await r.json();
-  assert.equal(e.niveles.length, 14); assert.equal(e.i, 0); assert.equal(e.corre, false); assert.ok(Math.abs(e.ahora - Date.now()) < 5000);
+  assert.equal(e.niveles.length, 16); assert.equal(e.i, 0); assert.equal(e.corre, false); assert.ok(Math.abs(e.ahora - Date.now()) < 5000);
   assert.equal((await fetch(base + "/api/reloj", { method: "POST" })).status, 405);
   const accion = (b, h = {}) => fetch(base + "/admin/api/reloj", { method: "POST", headers: { "content-type": "application/json", origin: base, ...h }, body: JSON.stringify(b) });
   assert.equal((await fetch(base + "/admin/api/reloj", { method: "POST", headers: { "content-type": "application/json", origin: base }, body: '{"accion":"iniciar"}' })).status, 401);
@@ -643,4 +643,77 @@ test("reloj: se lee sin sesión; solo un admin lo cambia, desde el mismo sitio",
   assert.equal(malo.status, 422); assert.match((await malo.json()).error, /Revisa/);
   await accion({ accion: "pausar" }, auth); await accion({ accion: "ir", n: 0 }, auth);
   const fin = await (await fetch(base + "/api/reloj")).json(); assert.equal(fin.i, 0); assert.equal(fin.corre, false);
+});
+
+test("entradas y recompras: solo un admin, desde el mismo sitio; la pantalla recibe cuentas y nunca un nombre", async () => {
+  const fichas = (b, h = {}) => fetch(base + "/admin/api/fichas", { method: "POST", headers: { "content-type": "application/json", origin: base, ...auth, ...h }, body: JSON.stringify(b) });
+  const vista = async () => (await fetch(base + "/admin/api/fichas", { headers: auth })).json();
+  assert.equal((await fetch(base + "/admin/api/fichas")).status, 401);
+  assert.equal((await fetch(base + "/admin/api/fichas", { method: "POST", headers: { "content-type": "application/json", origin: base }, body: "{}" })).status, 401);
+  assert.equal((await fichas({ accion: "agregar", nombre: "Nadie" }, { origin: "https://otro.example" })).status, 403);
+  assert.equal((await fetch(base + "/admin/api/fichas", { method: "POST", headers: { origin: base, ...auth }, body: "accion=agregar" })).status, 415);
+  await quieto(); await inscribe({ nombre: "Rosa Fichas Mora", correo: "fichas@ejemplo.com" }); await quieto();
+  const id = await idDe("fichas@ejemplo.com"), k = "i" + id;
+  assert.ok(!(await vista()).jugadores.some(j => j.id === k));                  // not approved yet: not on the list
+  assert.equal((await fichas({ accion: "entrada", jugador: k, valor: true })).status, 422);
+  await accion("/admin/aprobar", { id });
+  const v0 = await vista(), rosa = v0.jugadores.find(j => j.id === k);
+  assert.deepEqual([rosa.nombre, rosa.entrada, rosa.recompras, rosa.fuera], ["Rosa Fichas Mora", false, 0, false]);
+  assert.equal(v0.precio, 25000); assert.deepEqual(v0.desglose, []); assert.equal(v0.cuentas.entradas, 0);
+  assert.equal((await (await fetch(base + "/api/reloj")).json()).mesa, undefined);   // nobody paid: nothing on the screen
+  assert.equal((await (await fetch(base + "/api/reloj")).json()).fichas, undefined);  // no chips written yet: no chip sheet
+  let r = await fichas({ accion: "entrada", jugador: k, valor: true }); assert.equal(r.status, 200);
+  let v = await r.json(); assert.equal(v.cuentas.entradas, 1); assert.equal(v.cuentas.pozo, 25000); assert.equal(v.historial[0].texto, "Rosa Fichas Mora pagó la entrada"); assert.equal(v.historial[0].quien, "admin@platan.us");
+  v = await (await fichas({ accion: "agregar", nombre: "Tomás de la Puerta" })).json();
+  const tomas = v.jugadores.find(j => j.manual); assert.equal(tomas.nombre, "Tomás de la Puerta");
+  await fichas({ accion: "entrada", jugador: tomas.id, valor: true }); await fichas({ accion: "recompra", jugador: k, delta: 1 });
+  const otra = await fichas({ accion: "recompra", jugador: k, delta: 1 }); assert.equal(otra.status, 422);
+  const malo = await otra.json(); assert.match(malo.error, /ya hizo su recompra/); assert.ok(Array.isArray(malo.jugadores));   // with the view, so the panel shows the truth
+  await fichas({ accion: "ajustes", desglose: [{ valor: 25, cantidad: 8, color: "blanca" }, { valor: 100, cantidad: 8 }] });
+  await fichas({ accion: "fuera", jugador: tomas.id, valor: true });
+  v = await vista();
+  assert.deepEqual([v.cuentas.entradas, v.cuentas.recompras, v.cuentas.pozo, v.cuentas.porEntrada, v.cuentas.vivos, v.cuentas.promedio], [2, 1, 75000, 1000, 1, 3000]);
+  const pantalla = await fetch(base + "/api/reloj"), texto = await pantalla.clone().text();
+  assert.deepEqual((await pantalla.json()).mesa, { vivos: 1, entradas: 2, recompras: 1, pozo: 75000, promedio: 3000 });
+  assert.doesNotMatch(texto, /Rosa|Tomás|Tom\\u00e1s|fichas@/);
+  await fichas({ accion: "ajustes", mostrar: false });
+  const oculto = await (await fetch(base + "/api/reloj")).json();
+  assert.equal(oculto.mesa, undefined);
+  assert.deepEqual(oculto.fichas, [{ valor: 25, cantidad: 8, color: "blanca" }, { valor: 100, cantidad: 8, color: "" }]);   // the chip values stay: no secret
+  await accion("/admin/eliminar", { id });                                     // taken off the sign-ups after paying: still counted, still listed
+  v = await vista(); assert.equal(v.cuentas.entradas, 2); assert.ok(v.jugadores.find(j => j.id === k).fueraDeLista);
+  await accion("/admin/restaurar", { id });
+});
+
+test("la puerta: marcar quién llegó, agregar a quien se coló, y cuentas públicas sin nombres", async () => {
+  const api = (accion, ids) => fetch(base + "/admin/api/accion", { method: "POST", headers: { "content-type": "application/json", origin: base, ...auth }, body: JSON.stringify({ accion, ids }) });
+  const agregar = (b, h = {}) => fetch(base + "/admin/api/agregar", { method: "POST", headers: { "content-type": "application/json", origin: base, ...auth, ...h }, body: JSON.stringify(b) });
+  const llegada = async () => (await fetch(base + "/api/llegada")).json();
+  const r0 = await fetch(base + "/api/llegada");
+  assert.equal(r0.status, 200); assert.equal(r0.headers.get("access-control-allow-origin"), "*"); assert.equal(r0.headers.get("cache-control"), "no-store");
+  const c0 = await r0.json(); assert.deepEqual(Object.keys(c0).sort(), ["ahora", "colados", "confirmados", "faltan", "llegaron"]);
+  assert.equal((await fetch(base + "/api/llegada", { method: "POST" })).status, 405);
+  await quieto(); await inscribe({ nombre: "Tomás Puerta", correo: "puerta@ejemplo.com" }); await quieto(); const id = await idDe("puerta@ejemplo.com");
+  assert.equal((await (await api("llego", [id])).json()).aviso.mal, true);                   // not approved: nothing to mark
+  await api("aprobar", [id]);
+  let r = await (await api("llego", [id])).json(), f = r.datos.filas.find(x => x.id === id);
+  assert.equal(r.aviso.texto, "Tomás Puerta llegó."); assert.ok(Date.parse(f.llego)); assert.equal(f.llego_por, "admin@platan.us");
+  assert.equal((await llegada()).llegaron, c0.llegaron + 1);
+  assert.equal((await (await api("llego", [id])).json()).aviso.mal, true);                   // marked twice: the first time stays
+  r = await (await api("no-llego", [id])).json(); assert.equal(r.datos.filas.find(x => x.id === id).llego, "");
+  assert.equal((await llegada()).llegaron, c0.llegaron);
+  assert.equal((await fetch(base + "/admin/api/agregar", { method: "POST", headers: { "content-type": "application/json", origin: base }, body: "{}" })).status, 401);
+  assert.equal((await agregar({ nombre: "Nadie" }, { origin: "https://otro.example" })).status, 403);
+  assert.equal((await agregar({ nombre: "X" })).status, 422);
+  assert.match((await (await agregar({ nombre: "Ana Colada", rut: "12.345.678-9" })).json()).error, /RUT/);
+  r = await (await agregar({ nombre: "Ana Colada", rut: "123456785", correo: "Colada@Ejemplo.com" })).json();
+  assert.equal(r.aviso.texto, "Agregaste a Ana Colada. Quedó como que llegó.");
+  const a = r.datos.filas.find(x => x.id === r.id);
+  assert.deepEqual([a.estado, a.origen, a.rut, a.correo, a.estado_por, !!a.llego, a.aviso, a.admision], ["aprobado", "puerta", "12.345.678-5", "colada@ejemplo.com", "admin@platan.us", true, "puerta", "puerta"]);
+  assert.equal((await agregar({ nombre: "Ana Otra Vez", rut: "12345678-5" })).status, 409);    // the same RUT
+  assert.equal((await agregar({ nombre: "Tomás Otra Vez", correo: "puerta@ejemplo.com" })).status, 409);   // an address already approved
+  const c = await llegada(); assert.equal(c.llegaron, c0.llegaron + 1); assert.equal(c.colados, c0.colados + 1); assert.ok(!JSON.stringify(c).includes("Ana"));
+  await barrer(); await barrerAdmision(); await barrerAsistencia();                          // no sweep writes to a walk-in
+  assert.ok(!pedidos.some(p => p.campos.to === "colada@ejemplo.com"));
+  assert.match(await (await fetch(base + "/admin.csv", { headers: auth })).text(), /Ana Colada.*,puerta,12\.345\.678-5,/);
 });

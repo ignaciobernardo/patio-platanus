@@ -25,8 +25,15 @@
 // once per person; the page offers both too (/asistencia/<clave>/platanus-poker-night.ics). For the people who confirmed before that existed:
 //   node server.mjs calendario:confirmados [enviar]   counts them (and sends nothing), or sends them the invitation, once each
 //   node server.mjs calendario:probar <destino>       sends it with made-up data to one address
+// The door (llegada.mjs): the admin's view "Entrada" marks who arrived (actions llego / no-llego) and POST /admin/api/agregar adds a walk-in
+// (name, RUT, email if any) as approved and arrived, never written to. GET /api/llegada gives other systems the counts, never a name.
 // Blind clock (reloj.mjs): the big screen /reloj (a static page of poker-web) reads GET /api/reloj every second; the organisers change it
 // from GET /admin/reloj (reloj-panel.html) through POST /admin/api/reloj { accion, … }. One row in the table `reloj`.
+// Entries and rebuys (fichas.mjs), in the same panel below the clock: who paid the buy-in at the door, who bought back in, who is out, and one
+// entry's chip stack. GET /admin/api/fichas is the panel's view: the approved people (names read from `inscripciones`) and the walk-ins, each with
+// their record, the totals and the last changes; POST /admin/api/fichas { accion, … } changes it and answers with the same view. One row in the
+// table `fichas`. GET /api/reloj carries only counts of it (`mesa`: playing, entries, rebuys, pot, average stack), never a name, and only while
+// the organisers leave it on and someone has paid.
 // Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
 //      MAILGUN_SMTP_USER, MAILGUN_SMTP_PASS, MAIL_FROM (the way hack and forum send; without any of the three no email is sent and the rest
 //      works the same), MAILGUN_SMTP_HOST, MAILGUN_SMTP_PORT, MAILGUN_SMTP_SECURE, or the HTTP API's MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_BASE_URL
@@ -42,7 +49,9 @@ import { configuracion, enviar, enviable } from "./envio.mjs";
 import { correoAprobado, BUYIN } from "./aprobado.mjs";
 import { correoRechazado } from "./rechazado.mjs";
 import { correoConfirmado, ics, google, ARCHIVO } from "./calendario.mjs";
+import { colado, cuentasLlegada } from "./llegada.mjs";
 import { aplica, avanza, sano } from "./reloj.mjs";
+import { aplicaFichas, cuentas, sano as sanoFichas } from "./fichas.mjs";
 
 const PORT = +(process.env.PORT || 8145), DB_PATH = process.env.DB_PATH || "./data/inscripciones.db";
 const CORS = process.env.CORS_ORIGIN || "", SEGURA = process.env.INSECURE_COOKIE ? "" : " Secure;";
@@ -67,6 +76,7 @@ CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY AUTOINCREMENT, correo 
 CREATE TABLE IF NOT EXISTS sesiones (token TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE, vence INTEGER NOT NULL);
 PRAGMA foreign_keys = ON;`);
 db.exec("CREATE TABLE IF NOT EXISTS reloj (id INTEGER PRIMARY KEY CHECK (id = 1), estado TEXT NOT NULL)");
+db.exec("CREATE TABLE IF NOT EXISTS fichas (id INTEGER PRIMARY KEY CHECK (id = 1), estado TEXT NOT NULL)");
 // Databases made before a field existed get it here. The confirmation email's state is in `aviso`: '' pending · enviado · error · repetido · anterior.
 // Its default is 'anterior' on purpose: adding the column marks every row that was already there, in the same step, as someone who signed up before the emails,
 // and those are never sent on their own (only `correo:anteriores enviar` does it). A row is pending only when the sign-up below says so.
@@ -79,6 +89,12 @@ for (const [c, tipo] of [["correo", "TEXT NOT NULL DEFAULT ''"], ["aviso", "TEXT
   ["confirmar_hasta", "TEXT NOT NULL DEFAULT ''"], ["clave", "TEXT NOT NULL DEFAULT ''"], ["recordatorios", "INTEGER NOT NULL DEFAULT 0"],   // the deadline, the link's key, how many reminders went out
   ["calendario", "TEXT NOT NULL DEFAULT ''"], ["calendario_detalle", "TEXT NOT NULL DEFAULT ''"]])   // the calendar invitation after confirming: '' · enviado · error, and its id or error
   if (!columnas.includes(c)) db.exec(`ALTER TABLE inscripciones ADD COLUMN ${c} ${tipo}`);
+for (const c of ["rut", "llego", "llego_por", "origen"])        // the door (llegada.mjs): a walk-in's RUT, when someone arrived and who marked it, 'puerta' for a walk-in
+  if (!columnas.includes(c)) db.exec(`ALTER TABLE inscripciones ADD COLUMN ${c} TEXT NOT NULL DEFAULT ''`);
+const marcaLlegada = db.prepare("UPDATE inscripciones SET llego = ?, llego_por = ? WHERE id = ? AND llego = '' AND estado = 'aprobado' AND eliminado = ''");
+const quitaLlegada = db.prepare("UPDATE inscripciones SET llego = '', llego_por = '' WHERE id = ? AND llego <> ''");
+const insertaColado = db.prepare(`INSERT INTO inscripciones (nombre, correo, rut, nivel, aviso, aviso_fecha, estado, estado_fecha, estado_por, admision, admision_fecha, origen, llego, llego_por)
+  VALUES (?, ?, ?, '', 'puerta', ?, 'aprobado', ?, ?, 'puerta', ?, 'puerta', ?, ?)`);   // 'puerta' in aviso and admision: no sweep ever writes to them
 const insertar = db.prepare("INSERT INTO inscripciones (nombre, correo, linkedin, x, nivel, rol, alimentacion, aviso) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
 const todas = db.prepare("SELECT * FROM inscripciones ORDER BY id");
 
@@ -274,7 +290,32 @@ const marcaCalendario = db.prepare("UPDATE inscripciones SET calendario = ?, cal
 const urlAsistencia = f => `${SITIO}/asistencia/${f.clave}`;
 const leeReloj = () => { const f = db.prepare("SELECT estado FROM reloj WHERE id = 1").get(); try { return sano(f ? JSON.parse(f.estado) : null); } catch { return sano(null); } };
 const guardaReloj = e => db.prepare("INSERT INTO reloj (id, estado) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET estado = excluded.estado").run(JSON.stringify(e));
-const relojPublico = (ahora = Date.now()) => ({ ...avanza(leeReloj(), ahora), ahora });   // with the server's time, so each screen can correct its own clock
+// with the server's time, so each screen can correct its own clock; and the table's counts while they are on (no names: this page is public)
+// and the chips of one entry (value, color, how many), smallest first, for the screen's "what each chip is worth" sheet: it is no secret
+const relojPublico = (ahora = Date.now()) => {
+  const mesa = mesaPublica(), fichas = leeFichas().desglose.map(f => ({ ...f })).sort((x, y) => x.valor - y.valor);
+  return { ...avanza(leeReloj(), ahora), ahora, ...(mesa ? { mesa } : {}), ...(fichas.length ? { fichas } : {}) };
+};
+const leeFichas = () => { const f = db.prepare("SELECT estado FROM fichas WHERE id = 1").get(); try { return sanoFichas(f ? JSON.parse(f.estado) : null); } catch { return sanoFichas(null); } };
+const guardaFichas = e => db.prepare("INSERT INTO fichas (id, estado) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET estado = excluded.estado").run(JSON.stringify(e));
+const aprobadosFichas = db.prepare("SELECT id, nombre, asistencia, llego, origen FROM inscripciones WHERE estado = 'aprobado' AND eliminado = '' ORDER BY id");
+function mesaPublica() { const e = leeFichas(), c = cuentas(e); return e.mostrar && c.entradas ? { vivos: c.vivos, entradas: c.entradas, recompras: c.recompras, pozo: c.pozo, promedio: c.promedio } : null; }
+// the panel's view: every approved person, with their record or none yet, then the walk-ins; and someone who paid and has since left the approved
+// list (un-approved, deleted) stays too, because their money is in the pot. The same list gives aplicaFichas the names it may act on.
+function vistaFichas(e = leeFichas()) {
+  const jugadores = [], vistos = new Set(), nada = { entrada: false, recompras: 0, fuera: false };
+  for (const f of aprobadosFichas.all()) {                   // a walk-in added from the admin's door view is an approved row with origen 'puerta'; `llego` is the door's check-in
+    const k = "i" + f.id; vistos.add(k);
+    jugadores.push({ id: k, ...nada, ...e.jugadores[k], nombre: f.nombre, asistencia: f.asistencia, llego: !!f.llego, puerta: f.origen === "puerta" });
+  }
+  for (const [k, r] of Object.entries(e.jugadores)) {
+    if (vistos.has(k)) continue;
+    if (k[0] === "m") jugadores.push({ id: k, ...r, manual: true, asistencia: "" });
+    else if (r.entrada) jugadores.push({ id: k, ...r, nombre: porId.get(+k.slice(1))?.nombre || `Inscripción ${k.slice(1)}`, asistencia: "", fueraDeLista: true });
+  }
+  const { precio, maxRecompras, desglose, mostrar, reparto, n } = e;
+  return { n, precio, maxRecompras, desglose, mostrar, reparto, jugadores, cuentas: cuentas(e), historial: e.historial.slice(-10).reverse() };
+}
 const PANEL_RELOJ = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "reloj-panel.html"), "utf8");
 async function mandaCalendario(id) {                           // → 'enviado' | 'fallo' | 'apagado' | 'nada'. The invitation once a person confirms, once per person
   const f = porId.get(id); if (!f || f.eliminado || f.estado !== "aprobado" || f.asistencia !== "confirmado" || !f.clave || f.calendario === "enviado") return "nada";
@@ -326,13 +367,16 @@ const ACCIONES = {                                             // POST /admin/<a
   "/admin/eliminar": (f, quien) => ahoraEs({ m: elimina.run(ya(), quien.correo, +f.get("id")).changes ? "eliminado" : "nada", id: +f.get("id") }),
   "/admin/restaurar": f => ahoraEs({ m: restaura.run(+f.get("id")).changes ? "restaurado" : "nada", id: +f.get("id") }),
   "/admin/pedir-confirmacion": async f => ahoraEs({ m: await pideConfirmacion(+f.get("id")), id: +f.get("id") }),
+  "/admin/llego": (f, quien) => ahoraEs({ m: marcaLlegada.run(ya(), quien.correo, +f.get("id")).changes ? "llego" : "nada", id: +f.get("id") }),
+  "/admin/no-llego": f => ahoraEs({ m: quitaLlegada.run(+f.get("id")).changes ? "nollego" : "nada", id: +f.get("id") }),
   "/admin/borrar": f => { const g = porId.get(+f.get("id")), ok = borra.run(+f.get("id")).changes; if (ok) console.log(`borrado ${g.id} (eliminado el ${g.eliminado})`); return ahoraEs({ m: ok ? "borrado" : "nada" }); },
 };
 const VISIBLES = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_detalle", "estado", "estado_fecha", "estado_por",
-  "admision", "admision_fecha", "admision_detalle", "eliminado", "eliminado_por", "asistencia", "asistencia_fecha", "confirmar_hasta", "recordatorios"];
+  "admision", "admision_fecha", "admision_detalle", "eliminado", "eliminado_por", "asistencia", "asistencia_fecha", "confirmar_hasta", "recordatorios",
+  "rut", "llego", "llego_por", "origen"];
 const datosAdmin = quien => ({ yo: quien.correo, puestos: PUESTOS, correos: !!ENVIO.activo,
   filas: todas.all().map(f => ({ ...Object.fromEntries(VISIBLES.map(c => [c, f[c] ?? ""])), enlace: !!f.clave })) });   // `clave` never leaves: whoever has it answers for the person
-const UNA = new Set(["aprobar", "rechazar", "desaprobar", "enviar-aprobado", "enviar-rechazado", "eliminar", "restaurar", "borrar", "pedir-confirmacion"]), VARIAS = new Set(["enviar-aprobados", "enviar-rechazados"]);
+const UNA = new Set(["aprobar", "rechazar", "desaprobar", "enviar-aprobado", "enviar-rechazado", "eliminar", "restaurar", "borrar", "pedir-confirmacion", "llego", "no-llego"]), VARIAS = new Set(["enviar-aprobados", "enviar-rechazados"]);
 function avisoDe(q) {                                         // the message after an action: fixed words, and the person's name read from the database
   const m = q.get("m"), f = q.get("id") ? porId.get(+q.get("id")) : null, n = +q.get("n") || 0, quien = f ? f.nombre : "esa persona", d = f && DECISION[f.estado];
   return { aprobado: { texto: `Aprobaste a ${quien}. El correo de aprobado no sale hasta que lo envíes.` }, rechazado: { texto: `Marcaste que ${quien} no quedó. El correo no sale hasta que lo envíes.` },
@@ -343,6 +387,7 @@ function avisoDe(q) {                                         // the message aft
     borrado: { texto: "Se borró el registro para siempre." },
     pedido: { texto: `Le pedimos a ${quien} que confirme otra vez, con plazo hasta el ${f && f.confirmar_hasta ? legible(f.confirmar_hasta) : "nuevo plazo"}.` },
     pedidofallo: { texto: `No se pudo mandar el pedido de confirmación a ${quien}: revisa el registro del servidor.`, mal: true },
+    llego: { texto: `${quien} llegó.` }, nollego: { texto: `${quien} queda como que no ha llegado.` },
     apagado: { texto: "Los correos están apagados en el servidor: no se envió nada.", mal: true }, nada: { texto: "No había nada que hacer: esa fila ya estaba en otro paso.", mal: true } }[m] || null;
 }
 // A decision's email goes out like the confirmation: tried at once, then by the sweep after 1, 5 and 20 minutes when Mailgun says "later".
@@ -431,6 +476,8 @@ export const servidor = createServer(async (req, res) => {
   const manda = (codigo, obj, extra = {}) => { res.writeHead(codigo, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...(CORS ? { "access-control-allow-origin": CORS, "access-control-allow-headers": "content-type" } : {}), ...extra }); res.end(JSON.stringify(obj)); };
   try {
     if (ruta === "/api/health") return manda(200, { ok: true });
+    if (ruta === "/api/llegada") return req.method === "GET"     // the door, for other systems: counts only, from any site
+      ? manda(200, { ...cuentasLlegada(todas.all()), ahora: Date.now() }, { "access-control-allow-origin": "*" }) : manda(405, { error: "Método no permitido." }, { allow: "GET" });
     if (ruta === "/api/reloj") return req.method === "GET" ? manda(200, relojPublico()) : manda(405, { error: "Método no permitido." }, { allow: "GET" });
     const cal = ruta.match(/^\/asistencia\/([A-Za-z0-9_-]{20,40})\/platanus-poker-night\.ics$/);
     if (cal && req.method === "GET") {                          // the event for the person's calendar: read only, like the page
@@ -506,6 +553,32 @@ export const servidor = createServer(async (req, res) => {
           guardaReloj(e); console.log(`reloj: ${String(b.accion).slice(0, 20)} por ${quien.correo} → nivel ${e.i + 1}${e.corre ? "" : " (detenido)"}`);
           return json(200, { ...avanza(e, ahora), ahora });
         }
+        if (ruta === "/admin/api/fichas" && req.method === "GET") return json(200, vistaFichas());
+        if (ruta === "/admin/api/fichas" && req.method === "POST") {   // a tap in "Entradas y recompras": same checks as the clock's buttons
+          const de = req.headers.origin || req.headers.referer; let propio = !!de; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
+          if (!propio) return json(403, { error: "Prohibido." });
+          if (!/^application\/json/.test(req.headers["content-type"] || "")) return json(415, { error: "Se espera JSON." });
+          let b; try { b = JSON.parse(await cuerpo(req)); } catch { return json(400, { error: "Datos inválidos." }); }
+          const antes = leeFichas(), v = vistaFichas(antes), inscritos = Object.fromEntries(v.jugadores.filter(j => j.id[0] === "i").map(j => [j.id, j.nombre]));
+          const e = aplicaFichas(antes, b, quien.correo, Date.now(), inscritos);   // read, apply and write with no await between: two taps at once never lose one
+          if (e.error) return json(422, { error: e.error, ...v });
+          if (e !== antes) guardaFichas(e);
+          console.log(`fichas: ${String(b?.accion).slice(0, 20)} por ${quien.correo}`);
+          return json(200, vistaFichas(e));
+        }
+        if (ruta === "/admin/api/agregar" && req.method === "POST") {   // someone at the door who never signed up: approved, arrived, and never written to
+          const de = req.headers.origin || req.headers.referer; let propio = !!de; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
+          if (!propio) return json(403, { error: "Prohibido." });
+          if (!/^application\/json/.test(req.headers["content-type"] || "")) return json(415, { error: "Se espera JSON." });
+          let b; try { b = JSON.parse(await cuerpo(req)); } catch { return json(400, { error: "Datos inválidos." }); }
+          const v = colado(b); if (v.error) return json(422, { error: v.error });
+          const { nombre, rut, correo } = v.datos;
+          const otra = todas.all().find(f => !f.eliminado && f.estado === "aprobado" && ((rut && f.rut === rut) || (correo && f.correo === correo)));
+          if (otra) return json(409, { error: `${otra.nombre} ya está en la lista con ${rut && otra.rut === rut ? "ese RUT" : "ese correo"}: márcalo en Entrada.` });
+          const t = ya(), id = Number(insertaColado.run(nombre, correo, rut, t, t, quien.correo, t, t, quien.correo).lastInsertRowid);
+          console.log(`puerta: ${id} agregado por ${quien.correo}`);
+          return json(200, { aviso: { texto: `Agregaste a ${nombre}. Quedó como que llegó.` }, id, datos: datosAdmin(quien) });
+        }
         if (ruta === "/admin/api/accion" && req.method === "POST") {
           const de = req.headers.origin || req.headers.referer; let propio = !!de; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
           if (!propio) return json(403, { error: "Prohibido." });   // fetch always says where it comes from; JSON from another site would need a preflight too
@@ -527,7 +600,7 @@ export const servidor = createServer(async (req, res) => {
         return va(await ACCIONES[ruta](f, quien));
       }
       const filas = todas.all();
-      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_fecha", "aviso_detalle", "aviso_intentos", "estado", "estado_fecha", "estado_por", "admision", "admision_fecha", "admision_detalle", "admision_intentos", "eliminado", "eliminado_por", "asistencia", "asistencia_fecha", "confirmar_hasta", "recordatorios"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
+      if (ruta === "/admin.csv") { const cols = ["id", "creado", "nombre", "correo", "linkedin", "x", "nivel", "rol", "alimentacion", "aviso", "aviso_fecha", "aviso_detalle", "aviso_intentos", "estado", "estado_fecha", "estado_por", "admision", "admision_fecha", "admision_detalle", "admision_intentos", "eliminado", "eliminado_por", "asistencia", "asistencia_fecha", "confirmar_hasta", "recordatorios", "origen", "rut", "llego", "llego_por"]; res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="inscripciones-poker.csv"', "cache-control": "no-store" }); return res.end("﻿" + [cols.join(","), ...filas.map(f => cols.map(c => csv(f[c])).join(","))].join("\n") + "\n"); }
       const q = new URL(req.url, "http://x").searchParams;
       for (const [estado, d] of Object.entries(DECISION)) {
         if (ruta === d.lote) return html(200, paginaConfirma(sinCorreo(filas, estado), estado));

@@ -41,6 +41,7 @@ export const decision = (f: Fila): Lectura =>
 
 export const correoDecision = (f: Fila): Lectura | null =>
   !f.estado ? null
+  : f.admision === "puerta" ? { texto: "Agregado en la puerta", tono: "gris" }
   : f.admision === "pendiente" ? { texto: "Enviando", tono: "naranjo" }
   : f.admision === "enviado" ? { texto: "Enviado", tono: "azul", detalle: fechaHora(f.admision_fecha) }
   : f.admision === "error" ? { texto: "Error", tono: "rojo", detalle: f.admision_detalle }
@@ -56,7 +57,7 @@ export const asistencia = (f: Fila): Lectura | null =>
 
 const AVISOS: Record<string, Lectura> = {
   "": { texto: "Pendiente", tono: "naranjo" }, enviado: { texto: "Enviada", tono: "azul" }, error: { texto: "Error", tono: "rojo" },
-  repetido: { texto: "Ya la tenía (repetida)", tono: "gris" }, anterior: { texto: "No enviada (anterior)", tono: "gris" },
+  repetido: { texto: "Ya la tenía (repetida)", tono: "gris" }, puerta: { texto: "Agregado en la puerta", tono: "gris" }, anterior: { texto: "No enviada (anterior)", tono: "gris" },
 };
 export const confirmacion = (f: Fila): Lectura => ({ ...(AVISOS[f.aviso] ?? { texto: f.aviso, tono: "gris" as Tono }), ...(f.aviso === "error" && f.aviso_detalle ? { detalle: f.aviso_detalle } : {}) });
 
