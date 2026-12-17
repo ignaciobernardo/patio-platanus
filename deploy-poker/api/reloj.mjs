@@ -21,7 +21,10 @@ export const ORIGINAL = Object.freeze([
 
 export const dur = n => n.minutos * 60e3;
 const copia = l => l.map(n => ({ ...n }));
-export const inicial = () => ({ niveles: copia(ORIGINAL), i: 0, corre: false, fin: 0, resta: dur(ORIGINAL[0]), sonido: true });
+// `pago`: the buy-in screen (QR) on the big screen. "auto" shows it before the tournament starts (level 1, stopped, full time); "si" and "no"
+// are the organisers' choice from the panel. Starting the clock goes back to "auto", which hides it.
+const PAGO = ["auto", "si", "no"];
+export const inicial = () => ({ niveles: copia(ORIGINAL), i: 0, corre: false, fin: 0, resta: dur(ORIGINAL[0]), sonido: true, pago: "auto" });
 
 // what the clock says at `ahora`: a running clock past the end of its level is on a later one (or stopped at 0 after the last)
 export function avanza(e, ahora) {
@@ -51,7 +54,7 @@ export function sano(e) {
   const niveles = e.niveles.map(nivel); if (niveles.includes(null)) return inicial();
   const i = entero(e.i, 0, niveles.length - 1) ?? 0, corre = e.corre === true;
   const fin = corre && Number.isFinite(e.fin) ? e.fin : 0, resta = Number.isFinite(e.resta) && e.resta >= 0 ? Math.min(e.resta, MAX_MIN * 60e3) : dur(niveles[i]);
-  return { niveles, i, corre: corre && fin > 0, fin, resta: corre && fin > 0 ? 0 : resta, sonido: e.sonido !== false };
+  return { niveles, i, corre: corre && fin > 0, fin, resta: corre && fin > 0 ? 0 : resta, sonido: e.sonido !== false, pago: PAGO.includes(e.pago) ? e.pago : "auto" };
 }
 
 // level `i` from its full time, keeping the clock as it was (running or not)
@@ -69,7 +72,7 @@ export function aplica(e0, b, ahora) {
   switch (b?.accion) {
     case "iniciar":
       if (e.corre || (e.resta <= 0 && e.i === n - 1)) return e;
-      return avanza({ ...e, corre: true, fin: ahora + e.resta, resta: 0 }, ahora);
+      return avanza({ ...e, corre: true, fin: ahora + e.resta, resta: 0, pago: "auto" }, ahora);
     case "pausar":
       return e.corre ? { ...e, corre: false, fin: 0, resta: Math.max(0, e.fin - ahora) } : e;
     case "siguiente": return e.i < n - 1 ? desde(e, e.i + 1, ahora) : e;
@@ -81,6 +84,7 @@ export function aplica(e0, b, ahora) {
       return s === null ? { error: "Tiempo inválido." } : mueve(e, s * 1000, ahora);
     }
     case "sonido": return { ...e, sonido: !!b.valor };
+    case "pago": return PAGO.includes(b.valor) ? { ...e, pago: b.valor } : { error: "Esa opción no existe." };
     case "nivel": {                                            // one row edited; a new length for the level on now moves its time by the difference
       const nuevo = nivel(b.nivel); if (k === null || !nuevo) return { error: "Revisa los números de ese nivel." };
       const niveles = copia(e.niveles); const antes = niveles[k]; niveles[k] = nuevo;

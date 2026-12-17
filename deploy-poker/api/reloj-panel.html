@@ -24,6 +24,9 @@
   .vista iframe { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; pointer-events: none; }
   .mandos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 16px; }
   .mandos.dos { grid-template-columns: 1fr 1fr; margin-top: 8px; }
+  .pantalla { margin-top: 14px; } .pantalla > span { display: block; font-size: 13px; color: var(--suave, #9a9a9a); margin-bottom: 6px; }
+  .pantalla .mandos { grid-template-columns: repeat(3, 1fr); margin-top: 0; }
+  .pantalla button[aria-pressed="true"] { background: #FFEC40; color: #0a0a0a; border-color: #FFEC40; }
   button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--campo); color: var(--texto); cursor: pointer; touch-action: manipulation; }
   button:hover { background: #222; } button:active { transform: translateY(1px); }
   button.fuerte { background: var(--tinta); color: #0A0A0A; } button.fuerte:hover { background: #fff27a; }
@@ -135,6 +138,13 @@
     <div class="mandos dos">
       <button data-accion="reiniciar">Reiniciar nivel</button>
       <button id="sonido">Sonido encendido</button>
+    </div>
+    <div class="pantalla"><span id="pantalla-que">La pantalla muestra</span>
+      <div class="mandos" role="group" aria-labelledby="pantalla-que">
+        <button data-pago="auto" aria-pressed="true">Automático</button>
+        <button data-pago="si" aria-pressed="false">QR de pago</button>
+        <button data-pago="no" aria-pressed="false">Reloj</button>
+      </div>
     </div>
     <p id="aviso" role="status"></p>
     <p class="ayuda">Espacio inicia o pausa. Las flechas cambian de nivel. El sonido suena en la pantalla después de un clic en ella.</p>
@@ -261,6 +271,9 @@ function pinta() {
   const nuevo = !e.corre && e.i === 0 && e.resta === dur(e.niveles[0]);
   $("marcha").textContent = e.corre ? "Pausar" : nuevo ? "Iniciar" : "Seguir";
   $("sonido").textContent = e.sonido === false ? "Sonido apagado" : "Sonido encendido";
+  const modo = e.pago || "auto";
+  for (const bt of document.querySelectorAll("[data-pago]")) bt.setAttribute("aria-pressed", String(bt.dataset.pago === modo));
+  $("pantalla-que").textContent = `La pantalla muestra: ${qrVisible(e) ? "QR de pago" : "reloj"}${modo === "auto" ? " (automático: QR hasta que inicies)" : ""}`;
   if (avisoHasta && Date.now() > avisoHasta) { $("aviso").textContent = ""; avisoHasta = 0; }
 }
 
@@ -296,6 +309,9 @@ document.querySelectorAll("[data-accion]").forEach(b => b.addEventListener("clic
 const marcha = () => { const e = avanza(estado, Date.now() + desfase); manda({ accion: e.corre ? "pausar" : "iniciar" }); };
 $("marcha").addEventListener("click", marcha);
 $("sonido").addEventListener("click", () => manda({ accion: "sonido", valor: estado.sonido === false }));
+// the buy-in screen (QR) on the big screen: on by itself before the start ("auto"), or as the organisers choose; starting the clock hides it
+function qrVisible(e) { const n = e.niveles[e.i], antes = e.i === 0 && !e.corre && !n.descanso && e.resta >= dur(n); return e.pago === "si" || (e.pago !== "no" && antes); }
+for (const bt of document.querySelectorAll("[data-pago]")) bt.addEventListener("click", () => manda({ accion: "pago", valor: bt.dataset.pago }));
 $("agregar").addEventListener("click", () => manda({ accion: "agregar" }));
 $("agregar-descanso").addEventListener("click", () => manda({ accion: "agregar", descanso: true }));
 $("original").addEventListener("click", ev => {

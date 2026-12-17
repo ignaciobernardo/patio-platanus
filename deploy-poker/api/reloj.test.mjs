@@ -108,3 +108,12 @@ test("un estado raro en la base vuelve al inicio en vez de romper la pantalla", 
   assert.deepEqual(sano(JSON.parse(JSON.stringify(e))), e);
   assert.equal(sano({ ...e, i: 99 }).i, 0);
 });
+
+test("la pantalla de pago: automática al principio, el panel la muestra u oculta, e iniciar vuelve a automática", () => {
+  let e = inicial(); assert.equal(e.pago, "auto");
+  e = aplica(e, { accion: "pago", valor: "no" }, T0); assert.equal(e.pago, "no");
+  e = aplica(e, { accion: "pago", valor: "si" }, T0); assert.equal(e.pago, "si");
+  assert.equal(aplica(e, { accion: "pago", valor: "tal vez" }, T0).error, "Esa opción no existe.");
+  assert.equal(sano(JSON.parse(JSON.stringify(e))).pago, "si"); assert.equal(sano({ ...e, pago: "x" }).pago, "auto");
+  e = aplica(e, { accion: "iniciar" }, T0); assert.equal(e.pago, "auto"); assert.equal(e.corre, true);
+});

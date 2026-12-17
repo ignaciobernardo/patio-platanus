@@ -71,6 +71,15 @@
   html.confichas #tiempo { font-size: min(27vw, 37vh); }
   html.confichas #ciegas { font-size: min(11vw, 16vh); }
   @media (orientation: portrait) { .arriba { flex-direction: column; align-items: center; gap: 3vh; } #fichitas { flex-wrap: wrap; justify-content: center; gap: 3vw; } .fi .chip { width: 13vw; } .fi b { font-size: 4.4vw; } html.confichas #tiempo { font-size: 28vw; } }
+  /* an entry or a rebuy paid: "DIEGO R. SE SUMA CON 25" over everything, with confetti, for 6 seconds (GET /api/reloj `anuncio`) */
+  #festejo { position: fixed; inset: 0; z-index: 6; pointer-events: none; display: grid; place-items: center; opacity: 0; transition: opacity .35s; }
+  #festejo::before { content: ""; position: absolute; inset: 0; background: rgba(10, 10, 10, .78); }
+  html.festejo #festejo { opacity: 1; }
+  #confeti { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #festejo-texto { position: relative; color: #FFEC40; font-size: min(8.4vw, 14vh); font-weight: 750; font-stretch: 75%; line-height: .98; text-align: center; text-transform: uppercase; padding: 0 5vw; letter-spacing: -.005em; text-wrap: balance; }
+  html.festejo #festejo-texto { animation: salta .7s cubic-bezier(.2, 1.6, .4, 1) both; }
+  @keyframes salta { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { html.festejo #festejo-texto { animation: none; } }
   #barrido { position: fixed; inset: 0; z-index: 3; background: #FFEC40; transform: translateX(101%); pointer-events: none; }
   #barrido.va { animation: barre .9s cubic-bezier(.7, 0, .3, 1) both; }
   @keyframes barre { 0% { transform: translateX(101%); } 46%, 54% { transform: translateX(0); } 100% { transform: translateX(-101%); } }
@@ -115,6 +124,7 @@
   <footer><span id="pago-ciegas"></span></footer>
 </section>
 <div id="barrido"></div>
+<div id="festejo" aria-live="assertive"><canvas id="confeti"></canvas><p id="festejo-texto"></p></div>
 <script>
 "use strict";
 // The same rules as api/reloj.mjs: a running level ends at `fin`, a stopped one keeps `resta`; past `fin` it is a later level.
@@ -166,7 +176,8 @@ function pinta() {
   const m = estado.mesa, mesa = m ? [`<b>${miles(m.vivos)}</b> jugando`, m.promedio ? `promedio <b>${miles(m.promedio)}</b>` : "", `pozo <b>$${miles(m.pozo)}</b>`].filter(Boolean).join(" · ") : "";
   if (mesa !== mesaHtml) { $("mesa").innerHTML = mesa; mesaHtml = mesa; }
   escribe($("pago-ciegas"), n.descanso ? "" : `Empezamos con ciegas ${ciegas(n)}`);
-  pago(antesDe(e, n, resta));
+  pago(e.pago === "si" || (e.pago !== "no" && antesDe(e, n, resta)));   // the panel can show or hide the QR; "auto" = before the start
+  festejo();
   lamina(e, n, resta, ahora);
   suena(e, resta);
 }
@@ -213,6 +224,37 @@ function lamina(e, n, resta, ahora) {
   enLamina = ver; cambio = Date.now();
   const b = $("barrido"); b.classList.remove("va"); void b.offsetWidth; b.classList.add("va");
   setTimeout(() => raiz.classList.toggle("lamina", enLamina), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 430);
+}
+
+// The confetti line. The first answer only notes what was already on (a screen opened mid-announcement does not replay it).
+let visto = null, festejoHasta = 0, festejoFin = 0;
+function festejo() {
+  const a = estado.anuncio, clave = a ? `${a.id}|${a.texto}` : "";
+  if (visto === null) { visto = clave; return; }
+  if (!a || clave === visto) return;
+  visto = clave;
+  $("festejo-texto").textContent = a.texto;
+  raiz.classList.remove("festejo"); void $("festejo-texto").offsetWidth; raiz.classList.add("festejo");
+  clearTimeout(festejoFin); festejoFin = setTimeout(() => raiz.classList.remove("festejo"), 6000);
+  if (audio && estado.sonido !== false) { const t = audio.currentTime + 0.02; [0, 0.12, 0.24, 0.36].forEach((d, j) => tono(t + d, [784, 988, 1175, 1568][j])); }
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) confeti();
+}
+function confeti() {
+  const c = $("confeti"), x = c.getContext("2d"), r = devicePixelRatio || 1, W = c.width = innerWidth * r, H = c.height = innerHeight * r;
+  const col = ["#FFEC40", "#FFEC40", "#FFFFFF", "#D7262E", "#1F9D55", "#2563EB", "#F2F2F2"];
+  const ps = Array.from({ length: 220 }, (_, i) => ({ x: Math.random() * W, y: -Math.random() * H * .6 - 20 * r, vx: (Math.random() - .5) * 6 * r, vy: (2 + Math.random() * 5) * r,
+    w: (8 + Math.random() * 10) * r, h: (5 + Math.random() * 8) * r, a: Math.random() * 6, va: (Math.random() - .5) * .3, c: col[i % col.length], redonda: i % 5 === 0 }));
+  festejoHasta = performance.now() + 5600;
+  (function cuadro(t) {
+    x.clearRect(0, 0, W, H);
+    for (const p of ps) {
+      p.vy += .09 * r; p.vx *= .995; p.x += p.vx + Math.sin((t / 400) + p.a) * .8 * r; p.y += p.vy; p.a += p.va;
+      x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.c;
+      if (p.redonda) { x.beginPath(); x.arc(0, 0, p.w * .45, 0, 7); x.fill(); } else x.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.a)));
+      x.restore();
+    }
+    if (t < festejoHasta) requestAnimationFrame(cuadro); else x.clearRect(0, 0, W, H);
+  })(performance.now());
 }
 
 // Sound: Web Audio, no files. Three tones when the level changes, one when a minute is left. Browsers allow it after a click on the page.

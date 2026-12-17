@@ -645,7 +645,7 @@ test("reloj: se lee sin sesión; solo un admin lo cambia, desde el mismo sitio",
   const fin = await (await fetch(base + "/api/reloj")).json(); assert.equal(fin.i, 0); assert.equal(fin.corre, false);
 });
 
-test("entradas y recompras: solo un admin, desde el mismo sitio; la pantalla recibe cuentas y nunca un nombre", async () => {
+test("entradas y recompras: solo un admin, desde el mismo sitio; la pantalla recibe cuentas y, por 15 s, nombre de pila e inicial", async () => {
   const fichas = (b, h = {}) => fetch(base + "/admin/api/fichas", { method: "POST", headers: { "content-type": "application/json", origin: base, ...auth, ...h }, body: JSON.stringify(b) });
   const vista = async () => (await fetch(base + "/admin/api/fichas", { headers: auth })).json();
   assert.equal((await fetch(base + "/admin/api/fichas")).status, 401);
@@ -663,10 +663,12 @@ test("entradas y recompras: solo un admin, desde el mismo sitio; la pantalla rec
   assert.equal((await (await fetch(base + "/api/reloj")).json()).mesa, undefined);   // nobody paid: nothing on the screen
   assert.equal((await (await fetch(base + "/api/reloj")).json()).fichas, undefined);  // no chips written yet: no chip sheet
   let r = await fichas({ accion: "entrada", jugador: k, valor: true }); assert.equal(r.status, 200);
+  assert.deepEqual((await (await fetch(base + "/api/reloj")).json()).anuncio, { id: 1, tipo: "entrada", texto: "Rosa F. se suma con 25" });   // the confetti line: first name and an initial
   let v = await r.json(); assert.equal(v.cuentas.entradas, 1); assert.equal(v.cuentas.pozo, 25000); assert.equal(v.historial[0].texto, "Rosa Fichas Mora pagó la entrada"); assert.equal(v.historial[0].quien, "admin@platan.us");
   v = await (await fichas({ accion: "agregar", nombre: "Tomás de la Puerta" })).json();
   const tomas = v.jugadores.find(j => j.manual); assert.equal(tomas.nombre, "Tomás de la Puerta");
   await fichas({ accion: "entrada", jugador: tomas.id, valor: true }); await fichas({ accion: "recompra", jugador: k, delta: 1 });
+  assert.equal((await (await fetch(base + "/api/reloj")).json()).anuncio.texto, "Rosa F. recompra con 25");
   const otra = await fichas({ accion: "recompra", jugador: k, delta: 1 }); assert.equal(otra.status, 422);
   const malo = await otra.json(); assert.match(malo.error, /ya hizo su recompra/); assert.ok(Array.isArray(malo.jugadores));   // with the view, so the panel shows the truth
   await fichas({ accion: "ajustes", desglose: [{ valor: 25, cantidad: 8, color: "blanca" }, { valor: 100, cantidad: 8 }] });
@@ -675,7 +677,7 @@ test("entradas y recompras: solo un admin, desde el mismo sitio; la pantalla rec
   assert.deepEqual([v.cuentas.entradas, v.cuentas.recompras, v.cuentas.pozo, v.cuentas.porEntrada, v.cuentas.vivos, v.cuentas.promedio], [2, 1, 75000, 1000, 1, 3000]);
   const pantalla = await fetch(base + "/api/reloj"), texto = await pantalla.clone().text();
   assert.deepEqual((await pantalla.json()).mesa, { vivos: 1, entradas: 2, recompras: 1, pozo: 75000, promedio: 3000 });
-  assert.doesNotMatch(texto, /Rosa|Tomás|Tom\\u00e1s|fichas@/);
+  assert.doesNotMatch(texto, /Fichas Mora|de la Puerta|fichas@/);   // never a full name or an address: only the confetti line's first name and initial
   await fichas({ accion: "ajustes", mostrar: false });
   const oculto = await (await fetch(base + "/api/reloj")).json();
   assert.equal(oculto.mesa, undefined);

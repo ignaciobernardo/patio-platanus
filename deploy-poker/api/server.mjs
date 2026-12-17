@@ -32,8 +32,9 @@
 // Entries and rebuys (fichas.mjs), in the same panel below the clock: who paid the buy-in at the door, who bought back in, who is out, and one
 // entry's chip stack. GET /admin/api/fichas is the panel's view: the approved people (names read from `inscripciones`) and the walk-ins, each with
 // their record, the totals and the last changes; POST /admin/api/fichas { accion, … } changes it and answers with the same view. One row in the
-// table `fichas`. GET /api/reloj carries only counts of it (`mesa`: playing, entries, rebuys, pot, average stack), never a name, and only while
-// the organisers leave it on and someone has paid.
+// table `fichas`. GET /api/reloj carries counts of it (`mesa`: playing, entries, rebuys, pot, average stack) while the organisers leave it on
+// and someone has paid, the chips of one entry, and for 15 seconds after an entry or a rebuy the confetti line `anuncio` (the organisers asked
+// for it on the screen): first name and last initial only, never a full name or an address, and the server stops sending it after 15 seconds.
 // Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
 //      MAILGUN_SMTP_USER, MAILGUN_SMTP_PASS, MAIL_FROM (the way hack and forum send; without any of the three no email is sent and the rest
 //      works the same), MAILGUN_SMTP_HOST, MAILGUN_SMTP_PORT, MAILGUN_SMTP_SECURE, or the HTTP API's MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_BASE_URL
@@ -292,9 +293,18 @@ const leeReloj = () => { const f = db.prepare("SELECT estado FROM reloj WHERE id
 const guardaReloj = e => db.prepare("INSERT INTO reloj (id, estado) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET estado = excluded.estado").run(JSON.stringify(e));
 // with the server's time, so each screen can correct its own clock; and the table's counts while they are on (no names: this page is public)
 // and the chips of one entry (value, color, how many), smallest first, for the screen's "what each chip is worth" sheet: it is no secret
+// and, for 15 seconds after an entry or a rebuy is paid, the screen's confetti line: first name and last initial only ("Diego R. se suma con 25")
+let anuncio = null, anuncios = 0;
+const corto = nombre => { const p = String(nombre).trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1][0].toUpperCase()}.` : p[0] || "Alguien"; };
+function anuncia(antes, e, jugador, nombre) {
+  const a = antes.jugadores[jugador], d = e.jugadores[jugador]; if (!d) return;
+  const lucas = Math.round(e.precio / 1000), tipo = d.entrada && !a?.entrada ? "entrada" : (d.recompras || 0) > (a?.recompras || 0) ? "recompra" : null;
+  if (tipo) anuncio = { id: ++anuncios, tipo, texto: `${corto(nombre)} ${tipo === "entrada" ? "se suma" : "recompra"} con ${lucas}`, hasta: Date.now() + 15e3 };
+}
 const relojPublico = (ahora = Date.now()) => {
   const mesa = mesaPublica(), fichas = leeFichas().desglose.map(f => ({ ...f })).sort((x, y) => x.valor - y.valor);
-  return { ...avanza(leeReloj(), ahora), ahora, ...(mesa ? { mesa } : {}), ...(fichas.length ? { fichas } : {}) };
+  const aviso = anuncio && Date.now() < anuncio.hasta ? { id: anuncio.id, tipo: anuncio.tipo, texto: anuncio.texto } : null;
+  return { ...avanza(leeReloj(), ahora), ahora, ...(mesa ? { mesa } : {}), ...(fichas.length ? { fichas } : {}), ...(aviso ? { anuncio: aviso } : {}) };
 };
 const leeFichas = () => { const f = db.prepare("SELECT estado FROM fichas WHERE id = 1").get(); try { return sanoFichas(f ? JSON.parse(f.estado) : null); } catch { return sanoFichas(null); } };
 const guardaFichas = e => db.prepare("INSERT INTO fichas (id, estado) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET estado = excluded.estado").run(JSON.stringify(e));
@@ -562,7 +572,7 @@ export const servidor = createServer(async (req, res) => {
           const antes = leeFichas(), v = vistaFichas(antes), inscritos = Object.fromEntries(v.jugadores.filter(j => j.id[0] === "i").map(j => [j.id, j.nombre]));
           const e = aplicaFichas(antes, b, quien.correo, Date.now(), inscritos);   // read, apply and write with no await between: two taps at once never lose one
           if (e.error) return json(422, { error: e.error, ...v });
-          if (e !== antes) guardaFichas(e);
+          if (e !== antes) { guardaFichas(e); try { anuncia(antes, e, b.jugador, inscritos[b.jugador] || e.jugadores[b.jugador]?.nombre || ""); } catch {} }
           console.log(`fichas: ${String(b?.accion).slice(0, 20)} por ${quien.correo}`);
           return json(200, vistaFichas(e));
         }
