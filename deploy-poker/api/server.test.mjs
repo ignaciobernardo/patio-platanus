@@ -628,7 +628,7 @@ test("reloj: se lee sin sesión; solo un admin lo cambia, desde el mismo sitio",
   const r = await fetch(base + "/api/reloj");
   assert.equal(r.status, 200); assert.equal(r.headers.get("cache-control"), "no-store");
   const e = await r.json();
-  assert.equal(e.niveles.length, 16); assert.equal(e.i, 0); assert.equal(e.corre, false); assert.ok(Math.abs(e.ahora - Date.now()) < 5000);
+  assert.equal(e.niveles.length, 22); assert.equal(e.i, 0); assert.equal(e.corre, false); assert.ok(Math.abs(e.ahora - Date.now()) < 5000);
   assert.equal((await fetch(base + "/api/reloj", { method: "POST" })).status, 405);
   const accion = (b, h = {}) => fetch(base + "/admin/api/reloj", { method: "POST", headers: { "content-type": "application/json", origin: base, ...h }, body: JSON.stringify(b) });
   assert.equal((await fetch(base + "/admin/api/reloj", { method: "POST", headers: { "content-type": "application/json", origin: base }, body: '{"accion":"iniciar"}' })).status, 401);

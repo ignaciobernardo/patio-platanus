@@ -70,7 +70,8 @@
   .fi b { font-size: min(2.2vw, 3.7vh); font-weight: 700; font-stretch: 75%; color: var(--tinta); transition: color .6s; }
   html.confichas #tiempo { font-size: min(27vw, 37vh); }
   html.confichas #ciegas { font-size: min(11vw, 16vh); }
-  @media (orientation: portrait) { .arriba { flex-direction: column; align-items: center; gap: 3vh; } #fichitas { flex-wrap: wrap; justify-content: center; gap: 3vw; } .fi .chip { width: 13vw; } .fi b { font-size: 4.4vw; } html.confichas #tiempo { font-size: 28vw; } }
+  html.descanso.confichas #ciegas { font-size: min(4.6vw, 7.4vh); text-wrap: balance; padding: 0 4vw; }   /* the break's note stays small with the chip row on */
+  @media (orientation: portrait) { .arriba { flex-direction: column; align-items: center; gap: 3vh; } #fichitas { flex-wrap: wrap; justify-content: center; gap: 3vw; } .fi .chip { width: 13vw; } .fi b { font-size: 4.4vw; } html.confichas #tiempo { font-size: 28vw; } html.descanso.confichas #ciegas { font-size: 6vw; } }
   /* an entry or a rebuy paid: "DIEGO R. SE SUMA CON 25" over everything, with confetti, for 6 seconds (GET /api/reloj `anuncio`) */
   #festejo { position: fixed; inset: 0; z-index: 6; pointer-events: none; display: grid; place-items: center; opacity: 0; transition: opacity .35s; }
   #festejo::before { content: ""; position: absolute; inset: 0; background: rgba(10, 10, 10, .78); }

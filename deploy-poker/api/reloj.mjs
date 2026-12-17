@@ -6,16 +6,15 @@
 // A level that runs out moves on by itself in `avanza`, which is pure, so the server, the screen and the panel agree without a timer.
 // Levels: { chica, grande, minutos } or a break { descanso: true, minutos, nota }.
 
-// Calm, for beginners, chips = pesos (2026-12-17; the organizers asked for slower blinds, breaks for pizza and for moving tables, and
-// chips worth their price): the $25.000 buy-in is 25.000 in 28 chips of 100, 500, 1.000, 2.000 and 5.000, like Chilean money. 125 big
-// blinds at 100/200; 30-minute levels with small steps until the second break, then 20; every blind a multiple of 100. Starting at 19:00
-// the closing time lands at 00:00 sharp: it does not finish by itself, so the organizers announce at the start that at 00:00 the prizes
-// go by chip count. The last three levels are only a backstop. A break is a string (10 minutes) or [note, minutes].
+// The dealer's structure (2026-12-17, Sebas, dictated on the night): 15-minute levels, chips = pesos (the $25.000 buy-in is 25.000 in
+// 28 chips of 100, 500, 1.000, 2.000 and 5.000). After level 8 (1000/2000) the one break: pizza, the last rebuy and the add-on, and the
+// 100 chips come off the tables (color up), which is why 1000/2000 is played again after it. Then 1500/3000 and up to 50000/100000.
+// A break is a string (10 minutes) or [note, minutes].
 export const ORIGINAL = Object.freeze([
-  [100, 200, 30], [200, 400, 30], [300, 600, 30], ["Pizza · última recompra", 20],
-  [400, 800, 30], [500, 1000, 30], [600, 1200, 30], "Se arman las mesas",
-  [800, 1600], [1000, 2000], "Mesa final",
-  [1200, 2400], [1600, 3200], [2000, 4000], [3000, 6000], [4000, 8000],
+  [100, 200, 15], [200, 400, 15], [300, 600, 15], [400, 800, 15], [500, 1000, 15], [600, 1200, 15], [800, 1600, 15], [1000, 2000, 15],
+  ["Pizza · última recompra y addon · salen las fichas de 100", 20],
+  [1000, 2000, 15], [1500, 3000, 15], [2000, 4000, 15], [3000, 6000, 15], [4000, 8000, 15], [5000, 10000, 15], [6000, 12000, 15],
+  [8000, 16000, 15], [10000, 20000, 15], [25000, 50000, 15], [30000, 60000, 15], [40000, 80000, 15], [50000, 100000, 15],
 ].map(n => Object.freeze(typeof n === "string" ? { descanso: true, minutos: 10, nota: n }
   : typeof n[0] === "string" ? { descanso: true, minutos: n[1], nota: n[0] } : { chica: n[0], grande: n[1], minutos: n[2] ?? 20 })));
 
