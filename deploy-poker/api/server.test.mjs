@@ -623,3 +623,24 @@ test("la invitación de calendario: el archivo, y un correo al confirmar, una so
   assert.match(await (await fetch(base + "/asistencia/" + clave)).text(), new RegExp(`Agrégalo a tu calendario: .*href="/asistencia/${clave}/platanus-poker-night\\.ics"`));
   await responder(clave, "si"); await new Promise(r => setTimeout(r, 150)); assert.equal(invitaciones().length, 1);   // once
 });
+
+test("reloj: se lee sin sesión; solo un admin lo cambia, desde el mismo sitio", async () => {
+  const r = await fetch(base + "/api/reloj");
+  assert.equal(r.status, 200); assert.equal(r.headers.get("cache-control"), "no-store");
+  const e = await r.json();
+  assert.equal(e.niveles.length, 14); assert.equal(e.i, 0); assert.equal(e.corre, false); assert.ok(Math.abs(e.ahora - Date.now()) < 5000);
+  assert.equal((await fetch(base + "/api/reloj", { method: "POST" })).status, 405);
+  const accion = (b, h = {}) => fetch(base + "/admin/api/reloj", { method: "POST", headers: { "content-type": "application/json", origin: base, ...h }, body: JSON.stringify(b) });
+  assert.equal((await fetch(base + "/admin/api/reloj", { method: "POST", headers: { "content-type": "application/json", origin: base }, body: '{"accion":"iniciar"}' })).status, 401);
+  assert.equal((await accion({ accion: "iniciar" }, { ...auth, origin: "https://otro.example" })).status, 403);
+  assert.equal((await fetch(base + "/admin/reloj", { redirect: "manual" })).status, 303);
+  assert.match(await (await fetch(base + "/admin/reloj", { headers: auth })).text(), /Reloj de ciegas/);
+  const ok = await accion({ accion: "iniciar" }, auth); assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).corre, true);
+  assert.equal((await (await fetch(base + "/api/reloj")).json()).corre, true);    // the screen sees it
+  const s = await (await accion({ accion: "siguiente" }, auth)).json(); assert.equal(s.i, 1);
+  const malo = await accion({ accion: "nivel", n: 2, nivel: { chica: 1, grande: "x", minutos: 20 } }, auth);
+  assert.equal(malo.status, 422); assert.match((await malo.json()).error, /Revisa/);
+  await accion({ accion: "pausar" }, auth); await accion({ accion: "ir", n: 0 }, auth);
+  const fin = await (await fetch(base + "/api/reloj")).json(); assert.equal(fin.i, 0); assert.equal(fin.corre, false);
+});

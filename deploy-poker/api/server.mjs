@@ -25,6 +25,8 @@
 // once per person; the page offers both too (/asistencia/<clave>/platanus-poker-night.ics). For the people who confirmed before that existed:
 //   node server.mjs calendario:confirmados [enviar]   counts them (and sends nothing), or sends them the invitation, once each
 //   node server.mjs calendario:probar <destino>       sends it with made-up data to one address
+// Blind clock (reloj.mjs): the big screen /reloj (a static page of poker-web) reads GET /api/reloj every second; the organisers change it
+// from GET /admin/reloj (reloj-panel.html) through POST /admin/api/reloj { accion, … }. One row in the table `reloj`.
 // Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
 //      MAILGUN_SMTP_USER, MAILGUN_SMTP_PASS, MAIL_FROM (the way hack and forum send; without any of the three no email is sent and the rest
 //      works the same), MAILGUN_SMTP_HOST, MAILGUN_SMTP_PORT, MAILGUN_SMTP_SECURE, or the HTTP API's MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_BASE_URL
@@ -40,6 +42,7 @@ import { configuracion, enviar, enviable } from "./envio.mjs";
 import { correoAprobado, BUYIN } from "./aprobado.mjs";
 import { correoRechazado } from "./rechazado.mjs";
 import { correoConfirmado, ics, google, ARCHIVO } from "./calendario.mjs";
+import { aplica, avanza, sano } from "./reloj.mjs";
 
 const PORT = +(process.env.PORT || 8145), DB_PATH = process.env.DB_PATH || "./data/inscripciones.db";
 const CORS = process.env.CORS_ORIGIN || "", SEGURA = process.env.INSECURE_COOKIE ? "" : " Secure;";
@@ -63,6 +66,7 @@ CREATE TABLE IF NOT EXISTS inscripciones (
 CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY AUTOINCREMENT, correo TEXT NOT NULL UNIQUE COLLATE NOCASE, clave TEXT NOT NULL, creado TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')));
 CREATE TABLE IF NOT EXISTS sesiones (token TEXT PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE CASCADE, vence INTEGER NOT NULL);
 PRAGMA foreign_keys = ON;`);
+db.exec("CREATE TABLE IF NOT EXISTS reloj (id INTEGER PRIMARY KEY CHECK (id = 1), estado TEXT NOT NULL)");
 // Databases made before a field existed get it here. The confirmation email's state is in `aviso`: '' pending · enviado · error · repetido · anterior.
 // Its default is 'anterior' on purpose: adding the column marks every row that was already there, in the same step, as someone who signed up before the emails,
 // and those are never sent on their own (only `correo:anteriores enviar` does it). A row is pending only when the sign-up below says so.
@@ -268,6 +272,10 @@ async function pideConfirmacion(id) {                         // an organiser as
 }
 const marcaCalendario = db.prepare("UPDATE inscripciones SET calendario = ?, calendario_detalle = ? WHERE id = ?");
 const urlAsistencia = f => `${SITIO}/asistencia/${f.clave}`;
+const leeReloj = () => { const f = db.prepare("SELECT estado FROM reloj WHERE id = 1").get(); try { return sano(f ? JSON.parse(f.estado) : null); } catch { return sano(null); } };
+const guardaReloj = e => db.prepare("INSERT INTO reloj (id, estado) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET estado = excluded.estado").run(JSON.stringify(e));
+const relojPublico = (ahora = Date.now()) => ({ ...avanza(leeReloj(), ahora), ahora });   // with the server's time, so each screen can correct its own clock
+const PANEL_RELOJ = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "reloj-panel.html"), "utf8");
 async function mandaCalendario(id) {                           // → 'enviado' | 'fallo' | 'apagado' | 'nada'. The invitation once a person confirms, once per person
   const f = porId.get(id); if (!f || f.eliminado || f.estado !== "aprobado" || f.asistencia !== "confirmado" || !f.clave || f.calendario === "enviado") return "nada";
   if (!ENVIO.activo) return "apagado";
@@ -423,6 +431,7 @@ export const servidor = createServer(async (req, res) => {
   const manda = (codigo, obj, extra = {}) => { res.writeHead(codigo, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...(CORS ? { "access-control-allow-origin": CORS, "access-control-allow-headers": "content-type" } : {}), ...extra }); res.end(JSON.stringify(obj)); };
   try {
     if (ruta === "/api/health") return manda(200, { ok: true });
+    if (ruta === "/api/reloj") return req.method === "GET" ? manda(200, relojPublico()) : manda(405, { error: "Método no permitido." }, { allow: "GET" });
     const cal = ruta.match(/^\/asistencia\/([A-Za-z0-9_-]{20,40})\/platanus-poker-night\.ics$/);
     if (cal && req.method === "GET") {                          // the event for the person's calendar: read only, like the page
       const f = porClave.get(cal[1]);
@@ -487,6 +496,16 @@ export const servidor = createServer(async (req, res) => {
       if (ruta.startsWith("/admin/api/")) {                      // the app's two calls. Signed out: a 401 it turns into the sign-in page
         if (!quien) return json(401, { error: "Tu sesión terminó." });
         if (ruta === "/admin/api/datos" && req.method === "GET") return json(200, datosAdmin(quien));
+        if (ruta === "/admin/api/reloj" && req.method === "POST") {   // a button of the clock's panel: same checks as the app's actions
+          const de = req.headers.origin || req.headers.referer; let propio = !!de; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
+          if (!propio) return json(403, { error: "Prohibido." });
+          if (!/^application\/json/.test(req.headers["content-type"] || "")) return json(415, { error: "Se espera JSON." });
+          let b; try { b = JSON.parse(await cuerpo(req)); } catch { return json(400, { error: "Datos inválidos." }); }
+          const ahora = Date.now(), e = aplica(leeReloj(), b, ahora);
+          if (e.error) return json(422, { error: e.error, ...relojPublico(ahora) });
+          guardaReloj(e); console.log(`reloj: ${String(b.accion).slice(0, 20)} por ${quien.correo} → nivel ${e.i + 1}${e.corre ? "" : " (detenido)"}`);
+          return json(200, { ...avanza(e, ahora), ahora });
+        }
         if (ruta === "/admin/api/accion" && req.method === "POST") {
           const de = req.headers.origin || req.headers.referer; let propio = !!de; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
           if (!propio) return json(403, { error: "Prohibido." });   // fetch always says where it comes from; JSON from another site would need a preflight too
@@ -500,6 +519,7 @@ export const servidor = createServer(async (req, res) => {
         return json(404, { error: "No existe." });
       }
       if (!quien) return va("/admin/login");
+      if (ruta === "/admin/reloj" && req.method === "GET") return html(200, PANEL_RELOJ);
       if (req.method === "POST" && ACCIONES[ruta]) {            // a button of the admin: only from a page of this same site (the cookie is SameSite=Lax too)
         const de = req.headers.origin || req.headers.referer; let propio = true; try { if (de) propio = new URL(de).host === req.headers.host; } catch { propio = false; }
         if (!propio) return html(403, "Prohibido.");

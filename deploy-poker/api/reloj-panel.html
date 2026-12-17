@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Reloj · Poker Night</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  /* The organisers' side of the blind clock: what the screen shows (the screen itself, small), the buttons, and the structure, editable while it runs.
+     Every change is one POST /admin/api/reloj; the answer is the new state. Same ground and ink as the screen. */
+  @font-face { font-family: "Ubuntu Sans"; src: url("/reloj/ubuntu-sans.woff2") format("woff2"); font-weight: 100 800; font-stretch: 75% 100%; }
+  :root { --fondo: #0A0A0A; --campo: #161616; --tinta: #FFEC40; --texto: #EDEDED; --tenue: #8A8A8A; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--fondo); color: var(--texto); font: 16px/1.4 "Ubuntu Sans", system-ui, sans-serif; font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .hoja { max-width: 1280px; margin: 0 auto; padding: 24px 20px 64px; display: grid; gap: 40px; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 900px) { .hoja { grid-template-columns: 1fr; gap: 32px; padding: 16px 14px 48px; } }
+  header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; font-weight: 700; }
+  header nav { display: flex; gap: 20px; color: var(--tenue); font-size: 15px; }
+  header nav a { text-decoration: none; } header nav a:hover { color: var(--texto); }
+  .vista { position: relative; aspect-ratio: 16 / 9; background: #000; overflow: hidden; border-radius: 6px; }
+  .vista iframe { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .mandos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 16px; }
+  .mandos.dos { grid-template-columns: 1fr 1fr; margin-top: 8px; }
+  button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--campo); color: var(--texto); cursor: pointer; touch-action: manipulation; }
+  button:hover { background: #222; } button:active { transform: translateY(1px); }
+  button.fuerte { background: var(--tinta); color: #0A0A0A; } button.fuerte:hover { background: #fff27a; }
+  button:disabled { opacity: .45; cursor: default; }
+  #aviso { min-height: 22px; margin-top: 12px; color: var(--tinta); font-size: 15px; }
+  .ayuda { color: var(--tenue); font-size: 14px; margin-top: 4px; }
+  h2 { font-size: 17px; font-weight: 700; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 500; font-size: 13px; color: var(--tenue); padding: 0 4px 6px; }
+  td { padding: 3px 4px; vertical-align: middle; }
+  tr.ahora td { background: #1d1b0b; } tr.ahora td:first-child { color: var(--tinta); font-weight: 700; } tr.ahora td:first-child { border-radius: 6px 0 0 6px; } tr.ahora td:last-child { border-radius: 0 6px 6px 0; }
+  td.num { width: 52px; padding-left: 10px; color: var(--tenue); white-space: nowrap; }
+  input { font: inherit; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--campo); color: var(--texto); font-feature-settings: "tnum"; }
+  input:focus { outline: 2px solid var(--tinta); outline-offset: -2px; }
+  input.min { max-width: 76px; }
+  td.nota { color: var(--tinta); }
+  .fila { display: flex; gap: 6px; justify-content: flex-end; }
+  .fila button { min-height: 44px; min-width: 44px; padding: 0 10px; font-weight: 500; background: transparent; color: var(--tenue); }
+  .fila button:hover { background: var(--campo); color: var(--texto); }
+  .fila button.si { color: var(--tinta); }
+  @media (hover: hover) { #filas tr:not(:hover):not(:focus-within) .ocultable:not(.si) { opacity: 0; } }
+  .pie { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  @media (max-width: 560px) {
+    .mandos { grid-template-columns: repeat(2, 1fr); } .mandos .fuerte { grid-column: 1 / -1; grid-row: 1; min-height: 60px; font-size: 18px; }
+    td.num { width: 30px; padding-left: 6px; } .fila { gap: 0; } .fila button { min-width: 40px; padding: 0 6px; } .fila button.solo-ancho { display: none; }
+    td { padding: 3px 2px; } input { padding: 0 8px; } input.min { max-width: 52px; }
+  }
+</style>
+</head>
+<body>
+<div class="hoja">
+  <header>
+    <h1>Reloj de ciegas</h1>
+    <nav><a href="/reloj" target="_blank" rel="noopener">Abrir la pantalla</a><a href="/admin">Inscripciones</a></nav>
+  </header>
+
+  <section aria-label="La pantalla y sus controles">
+    <div class="vista" id="vista"><iframe src="/reloj/?vista" title="La pantalla, en pequeño" tabindex="-1"></iframe></div>
+    <div class="mandos">
+      <button data-accion="anterior">Anterior</button>
+      <button data-accion="tiempo" data-segundos="-60">−1 min</button>
+      <button class="fuerte" id="marcha">Iniciar</button>
+      <button data-accion="tiempo" data-segundos="60">+1 min</button>
+      <button data-accion="siguiente">Siguiente</button>
+    </div>
+    <div class="mandos dos">
+      <button data-accion="reiniciar">Reiniciar nivel</button>
+      <button id="sonido">Sonido encendido</button>
+    </div>
+    <p id="aviso" role="status"></p>
+    <p class="ayuda">Espacio inicia o pausa. Las flechas cambian de nivel. El sonido suena en la pantalla después de un clic en ella.</p>
+  </section>
+
+  <section aria-label="Estructura">
+    <h2>Estructura</h2>
+    <table>
+      <thead><tr><th></th><th>Chica</th><th>Grande</th><th>Min</th><th></th></tr></thead>
+      <tbody id="filas"></tbody>
+    </table>
+    <div class="pie">
+      <button id="agregar">Agregar nivel</button>
+      <button id="agregar-descanso">Agregar descanso</button>
+      <button id="original">Volver a la estructura original</button>
+    </div>
+  </section>
+</div>
+<script>
+"use strict";
+const dur = n => n.minutos * 60e3;
+function avanza(e, ahora) {
+  if (!e.corre || ahora < e.fin) return e;
+  let i = e.i, fin = e.fin;
+  while (ahora >= fin && i < e.niveles.length - 1) { i++; fin += dur(e.niveles[i]); }
+  return ahora >= fin ? { ...e, i, corre: false, fin: 0, resta: 0 } : { ...e, i, fin };
+}
+const $ = id => document.getElementById(id);
+let estado = null, desfase = 0, pintada = "", pendiente = false, avisoHasta = 0;
+
+function aviso(t) { $("aviso").textContent = t; avisoHasta = Date.now() + 4000; }
+function toma(e, t0, t1) { desfase = e.ahora - (t0 + t1) / 2; estado = e; pinta(); }
+
+async function lee() {
+  const t0 = Date.now();
+  try { const r = await fetch("/api/reloj?t=" + t0, { cache: "no-store" }); if (r.ok) toma(await r.json(), t0, Date.now()); } catch {}
+}
+async function manda(cuerpo) {
+  const t0 = Date.now();
+  try {
+    const r = await fetch("/admin/api/reloj", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
+    if (r.status === 401) { location.href = "/admin/login"; return; }
+    const e = await r.json();
+    if (e.niveles) toma(e, t0, Date.now());
+    if (!r.ok) aviso(e.error || "No se pudo guardar.");
+  } catch { aviso("Sin conexión: no se guardó. Prueba de nuevo."); }
+}
+
+const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+function filaHtml(n, k, numero) {
+  const botones = `<div class="fila">
+      <button type="button" class="ocultable solo-ancho${n.descanso ? " si" : ""}" data-cambia="${k}" aria-pressed="${!!n.descanso}">Descanso</button>
+      <button type="button" data-ir="${k}">Ir</button>
+      <button type="button" class="ocultable solo-ancho" data-inserta="${k}" aria-label="Agregar un nivel debajo">+</button>
+      <button type="button" class="ocultable" data-quita="${k}" aria-label="Quitar este nivel">×</button></div>`;
+  const min = `<input class="min" inputmode="numeric" data-k="${k}" data-campo="minutos" value="${n.minutos}" aria-label="Minutos">`;
+  if (n.descanso) return `<tr data-k="${k}"><td class="num">—</td><td colspan="2"><input data-k="${k}" data-campo="nota" value="${(n.nota || "").replace(/"/g, "&quot;").replace(/</g, "&lt;")}" placeholder="Nota para la pantalla" aria-label="Nota del descanso" maxlength="80"></td><td>${min}</td><td>${botones}</td></tr>`;
+  return `<tr data-k="${k}"><td class="num">${numero}</td><td><input inputmode="numeric" data-k="${k}" data-campo="chica" value="${miles(n.chica)}" aria-label="Ciega chica"></td><td><input inputmode="numeric" data-k="${k}" data-campo="grande" value="${miles(n.grande)}" aria-label="Ciega grande"></td><td>${min}</td><td>${botones}</td></tr>`;
+}
+function pintaFilas() {
+  const firma = JSON.stringify(estado.niveles);
+  if (firma === pintada || document.activeElement?.closest?.("#filas input")) return;   // never under the cursor of someone typing
+  let numero = 0;
+  $("filas").innerHTML = estado.niveles.map((n, k) => filaHtml(n, k, n.descanso ? 0 : ++numero)).join("");
+  pintada = firma;
+}
+function pinta() {
+  if (!estado) return;
+  const e = avanza(estado, Date.now() + desfase);
+  pintaFilas();
+  for (const tr of $("filas").children) tr.classList.toggle("ahora", +tr.dataset.k === e.i);
+  const nuevo = !e.corre && e.i === 0 && e.resta === dur(e.niveles[0]);
+  $("marcha").textContent = e.corre ? "Pausar" : nuevo ? "Iniciar" : "Seguir";
+  $("sonido").textContent = e.sonido === false ? "Sonido apagado" : "Sonido encendido";
+  if (avisoHasta && Date.now() > avisoHasta) { $("aviso").textContent = ""; avisoHasta = 0; }
+}
+
+// the row as it is in the inputs → the level to save (blank or odd numbers are left to the server to refuse)
+function nivelDe(k) {
+  const n = estado.niveles[k], v = c => document.querySelector(`#filas input[data-k="${k}"][data-campo="${c}"]`)?.value ?? "";
+  const num = c => Number(String(v(c)).replace(/\./g, "").trim());
+  return n.descanso ? { descanso: true, minutos: num("minutos"), nota: v("nota") } : { chica: num("chica"), grande: num("grande"), minutos: num("minutos") };
+}
+$("filas").addEventListener("change", ev => {
+  const k = +ev.target.dataset.k; if (!Number.isInteger(k)) return;
+  pintada = ""; manda({ accion: "nivel", n: k, nivel: nivelDe(k) });
+});
+$("filas").addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target.matches("input")) ev.target.blur(); });
+$("filas").addEventListener("focusout", () => setTimeout(pinta, 0));
+$("filas").addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.ir) return manda({ accion: "ir", n: +b.dataset.ir });
+  if (b.dataset.inserta) return manda({ accion: "agregar", n: +b.dataset.inserta });
+  if (b.dataset.quita) {
+    if (b.dataset.seguro !== "1") { b.dataset.seguro = "1"; b.textContent = "¿Quitar?"; setTimeout(() => { b.dataset.seguro = ""; b.textContent = "×"; }, 3000); return; }
+    return manda({ accion: "quitar", n: +b.dataset.quita });
+  }
+  if (b.dataset.cambia) {                                      // a level becomes a break, or a break a level with the blinds of the one above doubled
+    const k = +b.dataset.cambia, n = estado.niveles[k];
+    const arriba = estado.niveles.slice(0, k).reverse().find(x => !x.descanso);
+    const nivel = n.descanso ? (arriba ? { chica: arriba.chica * 2, grande: arriba.grande * 2, minutos: arriba.minutos } : { chica: 25, grande: 50, minutos: 20 }) : { descanso: true, minutos: 10, nota: "" };
+    return manda({ accion: "nivel", n: k, nivel });
+  }
+});
+
+document.querySelectorAll("[data-accion]").forEach(b => b.addEventListener("click", () => manda({ accion: b.dataset.accion, segundos: b.dataset.segundos ? +b.dataset.segundos : undefined })));
+const marcha = () => { const e = avanza(estado, Date.now() + desfase); manda({ accion: e.corre ? "pausar" : "iniciar" }); };
+$("marcha").addEventListener("click", marcha);
+$("sonido").addEventListener("click", () => manda({ accion: "sonido", valor: estado.sonido === false }));
+$("agregar").addEventListener("click", () => manda({ accion: "agregar" }));
+$("agregar-descanso").addEventListener("click", () => manda({ accion: "agregar", descanso: true }));
+$("original").addEventListener("click", ev => {
+  const b = ev.currentTarget;
+  if (b.dataset.seguro !== "1") { b.dataset.seguro = "1"; b.textContent = "Toca de nuevo para volver a la original"; setTimeout(() => { b.dataset.seguro = ""; b.textContent = "Volver a la estructura original"; }, 4000); return; }
+  b.dataset.seguro = ""; b.textContent = "Volver a la estructura original"; manda({ accion: "original" });
+});
+addEventListener("keydown", ev => {
+  if (!estado || ev.target.matches("input, textarea") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.code === "Space") { ev.preventDefault(); marcha(); }
+  else if (ev.key === "ArrowRight") { ev.preventDefault(); manda({ accion: "siguiente" }); }
+  else if (ev.key === "ArrowLeft") { ev.preventDefault(); manda({ accion: "anterior" }); }
+});
+
+const escala = () => { const v = $("vista"); v.querySelector("iframe").style.transform = `scale(${v.clientWidth / 1920})`; };
+addEventListener("resize", escala); escala();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) lee(); });
+lee(); setInterval(lee, 2000); setInterval(pinta, 250);
+</script>
+</body>
+</html>

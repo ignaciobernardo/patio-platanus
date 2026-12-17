@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0A0A0A">
+<title>Reloj · Poker Night</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="preload" href="/reloj/ubuntu-sans.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  /* The big screen of the Poker Night: the blinds on now and the time until they go up. It only reads GET /api/reloj;
+     the organisers change it from /admin/reloj. One ground and one ink; a break turns them round so it shows from across the room. */
+  @font-face { font-family: "Ubuntu Sans"; src: url("/reloj/ubuntu-sans.woff2") format("woff2"); font-weight: 100 800; font-stretch: 75% 100%; font-display: block; }
+  :root { --fondo: #0A0A0A; --tinta: #FFEC40; --tenue: #7A6E1E; }
+  html.descanso { --fondo: #FFEC40; --tinta: #0A0A0A; --tenue: #8A7A12; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: var(--fondo); color: var(--tinta); transition: background .6s, color .6s; }
+  body { font-family: "Ubuntu Sans", system-ui, sans-serif; font-feature-settings: "tnum"; overflow: hidden; -webkit-font-smoothing: antialiased; }
+  main { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; padding: max(3.4vh, 18px) max(3.2vw, 20px); }
+  .logo { width: min(15vw, 26vh); aspect-ratio: 576 / 112; background: var(--tinta); -webkit-mask: url("/logo.svg") left center / contain no-repeat; mask: url("/logo.svg") left center / contain no-repeat; transition: background .6s; }
+  .centro { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 0; }
+  #etiqueta { font-size: min(3.4vw, 5.4vh); font-weight: 500; color: var(--tenue); letter-spacing: .01em; }
+  #tiempo { font-size: min(31vw, 44vh); font-weight: 750; font-stretch: 75%; line-height: .9; letter-spacing: -.01em; margin: .04em 0 .02em; transition: color .4s; }
+  #ciegas { font-size: min(12.5vw, 19vh); font-weight: 700; font-stretch: 75%; line-height: 1; }
+  html.descanso #ciegas { font-size: min(5vw, 8vh); font-weight: 500; font-stretch: 100%; margin-top: .4em; }
+  html.detenido #tiempo { color: var(--tenue); }
+  footer { display: flex; justify-content: space-between; align-items: baseline; gap: 4vw; font-size: min(2.6vw, 4.2vh); font-weight: 500; color: var(--tenue); }
+  footer b { font-weight: 700; color: var(--tinta); }
+  #pista { position: fixed; left: 0; right: 0; bottom: max(1.2vh, 8px); text-align: center; font-size: 13px; color: var(--tenue); opacity: .9; pointer-events: none; transition: opacity .4s; }
+  html.listo #pista, :fullscreen #pista { opacity: 0; }
+  html.quieto, html.quieto * { cursor: none; }
+  @media (orientation: portrait) {
+    #etiqueta { font-size: 6vw; } #tiempo { font-size: 30vw; } #ciegas { font-size: 15vw; }
+    html.descanso #ciegas { font-size: 6vw; }
+    footer { flex-direction: column; align-items: center; gap: 1.2vh; font-size: 4.4vw; text-align: center; }
+    .logo { width: 34vw; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo" role="img" aria-label="Platanus"></div>
+  <div class="centro" aria-live="polite">
+    <p id="etiqueta">&nbsp;</p>
+    <p id="tiempo">&nbsp;</p>
+    <p id="ciegas">&nbsp;</p>
+  </div>
+  <footer><span id="siguiente"></span><span id="proximo"></span></footer>
+</main>
+<p id="pista">Clic para pantalla completa y sonido</p>
+<script>
+"use strict";
+// The same rules as api/reloj.mjs: a running level ends at `fin`, a stopped one keeps `resta`; past `fin` it is a later level.
+const dur = n => n.minutos * 60e3;
+function avanza(e, ahora) {
+  if (!e.corre || ahora < e.fin) return e;
+  let i = e.i, fin = e.fin;
+  while (ahora >= fin && i < e.niveles.length - 1) { i++; fin += dur(e.niveles[i]); }
+  return ahora >= fin ? { ...e, i, corre: false, fin: 0, resta: 0 } : { ...e, i, fin };
+}
+const queda = (e, ahora) => e.corre ? Math.max(0, e.fin - ahora) : e.resta;
+const miles = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");          // 1.000, as written in Chile
+const ciegas = n => `${miles(n.chica)} / ${miles(n.grande)}`;
+const reloj = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${r}` : `${m}:${r}`; };
+const enMin = ms => { const m = Math.ceil(ms / 60e3); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
+
+let estado = null, desfase = 0, mejorIda = Infinity, anterior = null;
+const $ = id => document.getElementById(id), raiz = document.documentElement;
+if (new URLSearchParams(location.search).has("vista")) raiz.classList.add("listo");   // the small copy inside the panel: no hint
+function escribe(el, t) { if (el.textContent !== t) el.textContent = t; }
+
+async function lee() {
+  const t0 = Date.now();
+  try {
+    const r = await fetch("/api/reloj?t=" + t0, { cache: "no-store" }); if (!r.ok) return;
+    const e = await r.json(), t1 = Date.now(), ida = t1 - t0;
+    if (ida <= mejorIda * 1.5 || ida < 300) { desfase = e.ahora - (t0 + t1) / 2; mejorIda = Math.min(mejorIda, ida); }   // the server's clock, from the quickest answers
+    estado = e; pinta();
+  } catch {}                                                  // offline: the last state keeps counting on its own
+}
+
+function pinta() {
+  if (!estado) return;
+  const ahora = Date.now() + desfase, e = avanza(estado, ahora), n = e.niveles[e.i], resta = queda(e, ahora);
+  const numero = e.niveles.slice(0, e.i + 1).filter(x => !x.descanso).length;
+  raiz.classList.toggle("descanso", !!n.descanso);
+  raiz.classList.toggle("detenido", !e.corre);
+  const ultimo = e.corre && resta <= 60e3 && resta > 0 && e.i < e.niveles.length - 1;
+  escribe($("etiqueta"), n.descanso ? (e.corre ? "Descanso" : "Descanso · en pausa") : `Nivel ${numero}${!e.corre ? " · en pausa" : ultimo ? " · último minuto" : ""}`);
+  escribe($("tiempo"), reloj(resta));
+  escribe($("ciegas"), n.descanso ? (n.nota || " ") : ciegas(n));
+  const sig = e.niveles[e.i + 1];
+  $("siguiente").innerHTML = sig ? `Siguiente <b>${sig.descanso ? "descanso" : ciegas(sig)}</b>` : "Último nivel";
+  let hasta = resta, k = e.i + 1;                              // time to the next break: what is left of this level and the full ones before it
+  while (k < e.niveles.length && !e.niveles[k].descanso) hasta += dur(e.niveles[k++]);
+  $("proximo").innerHTML = !n.descanso && k < e.niveles.length && k > e.i + 1 ? `Descanso en <b>${enMin(hasta)}</b>` : "";
+  suena(e, resta);
+}
+
+// Sound: Web Audio, no files. Three tones when the level changes, one when a minute is left. Browsers allow it after a click on the page.
+let audio = null;
+function tono(cuando, f) {
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+  g.gain.setValueAtTime(0.0001, cuando); g.gain.exponentialRampToValueAtTime(0.5, cuando + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, cuando + 0.7);
+  o.start(cuando); o.stop(cuando + 0.75);
+}
+function suena(e, resta) {
+  const ahora = { i: e.i, resta, corre: e.corre, n: e.niveles.length };
+  if (anterior && audio && e.sonido !== false) {
+    const t = audio.currentTime + 0.02;
+    if (ahora.i !== anterior.i) [0, 0.28, 0.56].forEach((d, j) => tono(t + d, [660, 880, 1320][j]));
+    else if (e.corre && anterior.resta > 60e3 && resta <= 60e3 && resta > 0) tono(t, 880);
+  }
+  anterior = ahora;
+}
+function enciende() {
+  raiz.classList.add("listo");
+  if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }
+  if (audio && audio.state === "suspended") audio.resume();
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+}
+addEventListener("click", enciende); addEventListener("keydown", enciende);
+
+let quieto; addEventListener("mousemove", () => { raiz.classList.remove("quieto"); clearTimeout(quieto); quieto = setTimeout(() => raiz.classList.add("quieto"), 2500); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) lee(); });
+lee(); setInterval(lee, 1000); setInterval(pinta, 200);
+</script>
+</body>
+</html>
