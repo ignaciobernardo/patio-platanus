@@ -8,12 +8,12 @@
 // A record: { nombre (walk-ins only), entrada, recompras, addons, fuera, extra }. An add-on is bought at the break: the same price and stack as an entry. The money is counted from the records alone, so someone who paid and was later
 // taken off the sign-ups still counts in the pot.
 // Settings: `precio` of an entry, a rebuy and an add-on (the same), `maxRecompras` and `maxAddons` per person, `desglose`: one entry's stack as rows { valor, cantidad, color },
-// empty until the organisers write their own chips; `mostrar` the counts on the big screen; `reparto` of the pot in percentages for 1°, 2°, 3°.
+// empty until the organisers write their own chips; `descuento`: pesos that come out of what was collected before the prizes (the dealer), so `pozo` is what is left; `mostrar` the counts on the big screen; `reparto` of the pot in percentages for 1° to at most 5°.
 // Every change leaves a line in `historial` ({ t, quien, texto }, newest last, at most HISTORIAL) and counts one more in `n`, which only grows:
 // a panel that gets two answers out of order keeps the newer one.
 
 export const PRECIO = 25_000, HISTORIAL = 200, MAX_JUGADORES = 300, MAX_FICHAS = 20, MAX_RECOMPRAS = 10, MAX_ADDONS = 10, MAX_PRECIO = 10_000_000;
-export const inicial = () => ({ jugadores: {}, siguiente: 1, precio: PRECIO, maxRecompras: 1, maxAddons: 1, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
+export const inicial = () => ({ jugadores: {}, siguiente: 1, precio: PRECIO, maxRecompras: 1, maxAddons: 1, descuento: 0, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
 
 // a whole number between min and max, from a number or a string of digits (never from true, null or ""), or null
 const entero = (v, min, max) => {
@@ -31,12 +31,13 @@ export function ficha(b) {
   const valor = entero(b.valor, 1, MAX_PRECIO), cantidad = entero(b.cantidad, 0, 10_000);
   return valor === null || cantidad === null ? null : { valor, cantidad, color: texto(b.color, 24) };
 }
-// the split of the pot: nothing, or three whole percentages that add up to 100
+// the split of the pot: nothing, or one to five whole percentages (1°, 2°, …) that add up to 100
+export const MAX_LUGARES = 5;
 export function reparto(v) {
   if (!Array.isArray(v)) return null;
   if (!v.length) return [];
   const p = v.map(x => entero(x, 0, 100));
-  return p.length === 3 && !p.includes(null) && p[0] + p[1] + p[2] === 100 ? p : null;
+  return p.length <= MAX_LUGARES && !p.includes(null) && p.reduce((s, x) => s + x, 0) === 100 ? p : null;
 }
 // a record read back from the database. Rebuys and "out" only exist on top of a paid entry
 function registro(r, manual) {
@@ -60,7 +61,7 @@ export function sano(e) {
   return {
     jugadores, siguiente: Math.max(entero(e.siguiente, 1, 1e9) ?? 1, mayor + 1),
     precio: entero(e.precio, 0, MAX_PRECIO) ?? base.precio, maxRecompras: entero(e.maxRecompras, 0, MAX_RECOMPRAS) ?? base.maxRecompras,
-    maxAddons: entero(e.maxAddons, 0, MAX_ADDONS) ?? base.maxAddons,
+    maxAddons: entero(e.maxAddons, 0, MAX_ADDONS) ?? base.maxAddons, descuento: entero(e.descuento, 0, MAX_PRECIO) ?? 0,
     desglose: (Array.isArray(e.desglose) ? e.desglose : []).slice(0, MAX_FICHAS).map(ficha).filter(Boolean),
     mostrar: e.mostrar !== false, reparto: reparto(e.reparto) ?? [], historial, n: entero(e.n, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   };
@@ -78,12 +79,12 @@ export function cuentas(e) {
   const entradas = r.filter(x => x.entrada).length, recompras = r.reduce((s, x) => s + (x.entrada ? x.recompras : 0), 0);
   const addons = r.reduce((s, x) => s + (x.entrada ? x.addons || 0 : 0), 0), total = entradas + recompras + addons;   // each one: a price paid, a stack handed
   const extra = r.reduce((s, x) => s + (x.entrada ? x.extra || 0 : 0), 0);
-  const pozo = total * e.precio + extra, vivos = r.filter(x => x.entrada && !x.fuera).length;
+  const recaudado = total * e.precio + extra, pozo = Math.max(0, recaudado - e.descuento), vivos = r.filter(x => x.entrada && !x.fuera).length;
   const porEntrada = e.desglose.length ? e.desglose.reduce((s, f) => s + f.valor * f.cantidad, 0) : null;
   const enJuego = porEntrada === null ? null : total * porEntrada + fichasPor(e, extra);
   let premios = null;
   if (e.reparto.length) { premios = e.reparto.map(p => Math.floor(pozo * p / 100)); premios[0] += pozo - premios.reduce((s, x) => s + x, 0); }   // what rounding leaves goes to 1°
-  return { entradas, recompras, addons, extra, total, pozo, porEntrada, enJuego, vivos, promedio: enJuego === null || !vivos ? null : Math.round(enJuego / vivos), premios };
+  return { entradas, recompras, addons, extra, total, recaudado, pozo, porEntrada, enJuego, vivos, promedio: enJuego === null || !vivos ? null : Math.round(enJuego / vivos), premios };
 }
 
 // an organiser's tap → the new state, or { error }. `quien` is who did it (for the history), `ahora` the time (ms) so the tests can choose it,
@@ -171,6 +172,10 @@ export function aplicaFichas(e, b, quien, ahora, inscritos = {}) {
         if (Object.values(e.jugadores).some(x => (x.addons || 0) > v)) return { error: "Alguien ya tiene más add-ons que eso." };
         if (v !== e.maxAddons) { f.maxAddons = v; cambios.push(`${v} ${v === 1 ? "add-on" : "add-ons"} por persona`); }
       }
+      if (b.descuento !== undefined) {
+        const v = entero(b.descuento, 0, MAX_PRECIO); if (v === null) return { error: "Revisa lo que sale del pozo." };
+        if (v !== e.descuento) { f.descuento = v; cambios.push(v ? `salen $${miles(v)} del pozo` : "no sale nada del pozo"); }
+      }
       if (b.desglose !== undefined) {
         if (!Array.isArray(b.desglose) || b.desglose.length > MAX_FICHAS) return { error: "Revisa las fichas." };
         const d = b.desglose.map(ficha); if (d.includes(null)) return { error: "Revisa los números de las fichas." };
@@ -181,7 +186,7 @@ export function aplicaFichas(e, b, quien, ahora, inscritos = {}) {
         if (b.mostrar !== e.mostrar) { f.mostrar = b.mostrar; cambios.push(b.mostrar ? "se muestra en la pantalla" : "no se muestra en la pantalla"); }
       }
       if (b.reparto !== undefined) {
-        const v = reparto(b.reparto); if (v === null) return { error: "El reparto son tres porcentajes que suman 100." };
+        const v = reparto(b.reparto); if (v === null) return { error: "El reparto son hasta cinco porcentajes que suman 100." };
         if (JSON.stringify(v) !== JSON.stringify(e.reparto)) { f.reparto = v; cambios.push(v.length ? `reparto ${v.join(" / ")}` : "sin reparto"); }
       }
       return cambios.length ? anota(f, "Ajustes: " + cambios.join(", ")) : e;

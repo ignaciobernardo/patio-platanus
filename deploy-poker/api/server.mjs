@@ -311,7 +311,7 @@ const relojPublico = (ahora = Date.now()) => {
 const leeFichas = () => { const f = db.prepare("SELECT estado FROM fichas WHERE id = 1").get(); try { return sanoFichas(f ? JSON.parse(f.estado) : null); } catch { return sanoFichas(null); } };
 const guardaFichas = e => db.prepare("INSERT INTO fichas (id, estado) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET estado = excluded.estado").run(JSON.stringify(e));
 const aprobadosFichas = db.prepare("SELECT id, nombre, asistencia, llego, origen FROM inscripciones WHERE estado = 'aprobado' AND eliminado = '' ORDER BY id");
-function mesaPublica() { const e = leeFichas(), c = cuentas(e); return e.mostrar && c.entradas ? { vivos: c.vivos, entradas: c.entradas, recompras: c.recompras, addons: c.addons, pozo: c.pozo, promedio: c.promedio } : null; }
+function mesaPublica() { const e = leeFichas(), c = cuentas(e); return e.mostrar && c.entradas ? { vivos: c.vivos, entradas: c.entradas, recompras: c.recompras, addons: c.addons, pozo: c.pozo, promedio: c.promedio, ...(c.premios ? { premios: c.premios } : {}) } : null; }
 // the panel's view: every approved person, with their record or none yet, then the walk-ins; and someone who paid and has since left the approved
 // list (un-approved, deleted) stays too, because their money is in the pot. The same list gives aplicaFichas the names it may act on.
 function vistaFichas(e = leeFichas()) {
@@ -325,8 +325,8 @@ function vistaFichas(e = leeFichas()) {
     if (k[0] === "m") jugadores.push({ id: k, ...r, manual: true, asistencia: "" });
     else if (r.entrada) jugadores.push({ id: k, ...r, nombre: porId.get(+k.slice(1))?.nombre || `Inscripción ${k.slice(1)}`, asistencia: "", fueraDeLista: true });
   }
-  const { precio, maxRecompras, maxAddons, desglose, mostrar, reparto, n } = e;
-  return { n, precio, maxRecompras, maxAddons, desglose, mostrar, reparto, jugadores, cuentas: cuentas(e), historial: e.historial.slice(-10).reverse() };
+  const { precio, maxRecompras, maxAddons, descuento, desglose, mostrar, reparto, n } = e;
+  return { n, precio, maxRecompras, maxAddons, descuento, desglose, mostrar, reparto, jugadores, cuentas: cuentas(e), historial: e.historial.slice(-10).reverse() };
 }
 const PANEL_RELOJ = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "reloj-panel.html"), "utf8");
 async function mandaCalendario(id) {                           // → 'enviado' | 'fallo' | 'apagado' | 'nada'. The invitation once a person confirms, once per person

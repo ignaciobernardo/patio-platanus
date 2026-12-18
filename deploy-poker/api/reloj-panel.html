@@ -103,6 +103,7 @@
   .total { margin-top: 10px; font-size: 15px; } .total b { color: var(--tinta); }
   .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .campos.tres { grid-template-columns: repeat(3, 1fr); margin-top: 10px; }
+  .campos.cinco { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 10px; }
   #ajustes .campos.tres:first-of-type { margin-top: 0; align-items: end; }
   .campos label { display: grid; gap: 4px; font-size: 13px; color: var(--tenue); }
   .campos input { font-size: 16px; }
@@ -222,9 +223,14 @@
           <label>Add-ons por persona <input id="max-addons" inputmode="numeric"></label>
         </div>
         <div class="campos tres">
+          <label>Sale del pozo, crupier ($) <input id="descuento" inputmode="numeric"></label>
+        </div>
+        <div class="campos cinco">
           <label>1° (%) <input data-lugar="0" inputmode="numeric"></label>
           <label>2° (%) <input data-lugar="1" inputmode="numeric"></label>
           <label>3° (%) <input data-lugar="2" inputmode="numeric"></label>
+          <label>4° (%) <input data-lugar="3" inputmode="numeric"></label>
+          <label>5° (%) <input data-lugar="4" inputmode="numeric"></label>
         </div>
         <p id="premios"></p>
         <button id="mostrar" type="button"></button>
@@ -385,7 +391,7 @@ async function mandaFichas(cuerpo, id) {                       // → true when 
 function pintaCifras(c) {
   const cifra = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`;
   escribe("cifras", cifra(c.vivos, "jugando") + cifra(c.entradas, c.entradas === 1 ? "entrada" : "entradas") + cifra(c.recompras, c.recompras === 1 ? "recompra" : "recompras") + cifra(c.addons, c.addons === 1 ? "add-on" : "add-ons")
-    + cifra(pesos(c.pozo), "pozo") + cifra(c.promedio === null ? "—" : miles(c.promedio), "promedio"));
+    + cifra(pesos(c.pozo), c.recaudado !== c.pozo ? `pozo (entró ${pesos(c.recaudado)})` : "pozo") + cifra(c.promedio === null ? "—" : miles(c.promedio), "promedio"));
 }
 
 // unpaid first (who arrived, confirmed or came in at the door before the rest), then paid
@@ -450,13 +456,13 @@ function pintaSeparar() {                                      // from the input
 }
 
 function pintaAjustes() {
-  const v = vista, firma = JSON.stringify([v.precio, v.maxRecompras, v.maxAddons, v.reparto]);
+  const v = vista, firma = JSON.stringify([v.precio, v.maxRecompras, v.maxAddons, v.descuento, v.reparto]);
   if (pintado.get("ajustes") !== firma && !tecleando("#ajustes input")) {
-    $("precio").value = miles(v.precio); $("max-recompras").value = v.maxRecompras; $("max-addons").value = v.maxAddons ?? 1;
+    $("precio").value = miles(v.precio); $("max-recompras").value = v.maxRecompras; $("max-addons").value = v.maxAddons ?? 1; $("descuento").value = miles(v.descuento || 0);
     document.querySelectorAll("[data-lugar]").forEach(i => { i.value = v.reparto[+i.dataset.lugar] ?? ""; });
     pintado.set("ajustes", firma);
   }
-  escribe("premios", v.cuentas.premios ? v.cuentas.premios.map((p, k) => `${k + 1}° <b>${pesos(p)}</b>`).join(" · ") : `<span class="ayuda">Sin reparto. Tres porcentajes que sumen 100.</span>`);
+  escribe("premios", v.cuentas.premios ? v.cuentas.premios.map((p, k) => `${k + 1}° <b>${pesos(p)}</b>`).join(" · ") : `<span class="ayuda">Sin reparto. Hasta cinco porcentajes que sumen 100.</span>`);
   escribe("mostrar", v.mostrar ? "Se muestra en la pantalla" : "No se muestra en la pantalla");
 }
 function pintaFichas() {
@@ -554,12 +560,13 @@ $("agrega-ficha").addEventListener("click", () => { $("desglose").insertAdjacent
 $("bolsas").addEventListener("input", () => { bolsasPropias = $("bolsas").value.trim() !== ""; pintaSeparar(); });
 
 $("precio").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", precio: num($("precio").value) }); });
+$("descuento").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", descuento: num($("descuento").value) ?? 0 }); });
 $("max-addons").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", maxAddons: num($("max-addons").value) }); });
 $("max-recompras").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", maxRecompras: num($("max-recompras").value) }); });
-document.querySelectorAll("[data-lugar]").forEach(i => i.addEventListener("change", () => {   // the split goes when all three are written, or all three are empty
-  const p = [...document.querySelectorAll("[data-lugar]")].map(x => num(x.value));
-  if (p.every(x => x === null)) { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", reparto: [] }); }
-  else if (p.every(x => x !== null)) { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", reparto: p }); }
+document.querySelectorAll("[data-lugar]").forEach(i => i.addEventListener("change", () => {   // the split goes once the places written, from 1° on, add up to 100; all empty = none
+  const p = [...document.querySelectorAll("[data-lugar]")].map(x => num(x.value)); while (p.length && p.at(-1) === null) p.pop();
+  if (!p.length) { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", reparto: [] }); }
+  else if (!p.includes(null) && p.reduce((s, x) => s + x, 0) === 100) { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", reparto: p }); }
 }));
 $("ajustes").addEventListener("keydown", ev => { if (ev.key === "Enter" && ev.target.matches("input")) ev.target.blur(); });
 $("mostrar").addEventListener("click", () => mandaFichas({ accion: "ajustes", mostrar: !vista.mostrar }));

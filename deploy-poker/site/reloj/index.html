@@ -30,7 +30,9 @@
   /* the table, in one quiet line under the footer: how many play, the average stack, the pot. Only counts (GET /api/reloj never has a name),
      and only while the organisers leave it on in the panel */
   #mesa { font-size: min(1.9vw, 3vh); font-weight: 500; color: var(--tenue); text-align: center; margin-top: 1.3vh; white-space: nowrap; }
-  #mesa:empty { display: none; }
+  #mesa:empty, #premios:empty { display: none; }
+  #premios { font-size: min(1.9vw, 3vh); font-weight: 500; color: var(--tenue); text-align: center; margin-top: .6vh; white-space: nowrap; }
+  #premios b { font-weight: 600; color: var(--tinta); }
   #mesa b { font-weight: 600; color: var(--tinta); }
   #pista { position: fixed; left: 0; right: 0; bottom: max(1.2vh, 8px); text-align: center; font-size: 13px; color: var(--tenue); opacity: .9; pointer-events: none; transition: opacity .4s; }
   html.listo #pista, :fullscreen #pista { opacity: 0; }
@@ -39,7 +41,7 @@
     #etiqueta { font-size: 6vw; } #tiempo { font-size: 30vw; } #ciegas { font-size: 15vw; }
     html.descanso #ciegas { font-size: 6vw; }
     footer { flex-direction: column; align-items: center; gap: 1.2vh; font-size: 4.4vw; text-align: center; }
-    #mesa { font-size: 3.4vw; margin-top: 2vh; white-space: normal; }
+    #mesa, #premios { font-size: 3.4vw; margin-top: 2vh; white-space: normal; }
     .logo { width: 34vw; }
   }
   /* Every 3 minutes, for 12 seconds, a yellow sweep crosses the screen and leaves the sheet "Cuánto vale cada ficha": the chips of one entry as the
@@ -113,6 +115,7 @@
   </div>
   <footer><span id="siguiente"></span><span id="proximo"></span></footer>
   <p id="mesa"></p>
+  <p id="premios"></p>
 </main>
 <p id="pista">Clic para pantalla completa y sonido</p>
 <section id="lamina" aria-hidden="true"><div class="logo" role="img" aria-label="Platanus"></div><h2>Cuánto vale cada ficha</h2><div id="fichas"></div><p id="stack"></p></section>
@@ -144,7 +147,7 @@ const reloj = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), 
 const antesDe = (e, n, resta) => e.i === 0 && !e.corre && !n.descanso && resta >= dur(n);
 const enMin = ms => { const m = Math.ceil(ms / 60e3); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
 
-let estado = null, desfase = 0, mejorIda = Infinity, anterior = null, mesaHtml = "";
+let estado = null, desfase = 0, mejorIda = Infinity, anterior = null, mesaHtml = "", premiosHtml = "";
 const $ = id => document.getElementById(id), raiz = document.documentElement;
 if (new URLSearchParams(location.search).has("vista")) raiz.classList.add("listo");   // the small copy inside the panel: no hint
 function escribe(el, t) { if (el.textContent !== t) el.textContent = t; }
@@ -176,6 +179,8 @@ function pinta() {
   $("proximo").innerHTML = !n.descanso && k < e.niveles.length && k > e.i + 1 ? `Descanso en <b>${enMin(hasta)}</b>` : "";
   const m = estado.mesa, mesa = m ? [`<b>${miles(m.vivos)}</b> jugando`, m.promedio ? `promedio <b>${miles(m.promedio)}</b>` : "", `pozo <b>$${miles(m.pozo)}</b>`].filter(Boolean).join(" · ") : "";
   if (mesa !== mesaHtml) { $("mesa").innerHTML = mesa; mesaHtml = mesa; }
+  const premios = m && m.premios ? m.premios.map((p, k) => `${k + 1}° <b>$${miles(p)}</b>`).join(" · ") : "";   // the split the panel set, of what is left after the dealer
+  if (premios !== premiosHtml) { $("premios").innerHTML = premios; premiosHtml = premios; }
   escribe($("pago-ciegas"), n.descanso ? "" : `Empezamos con ciegas ${ciegas(n)}`);
   pago(e.pago === "si" || (e.pago !== "no" && antesDe(e, n, resta)));   // the panel can show or hide the QR; "auto" = before the start
   festejo();

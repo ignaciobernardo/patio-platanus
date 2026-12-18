@@ -10,8 +10,8 @@ const error = (e, b) => aplicaFichas(e, b, QUIEN, T0, INSCRITOS).error;
 
 test("al empezar: nadie pagó, $25.000, una recompra, sin fichas escritas, se muestra en la pantalla", () => {
   const e = inicial();
-  assert.deepEqual(e, { jugadores: {}, siguiente: 1, precio: 25000, maxRecompras: 1, maxAddons: 1, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
-  assert.deepEqual(cuentas(e), { entradas: 0, recompras: 0, addons: 0, extra: 0, total: 0, pozo: 0, porEntrada: null, enJuego: null, vivos: 0, promedio: null, premios: null });
+  assert.deepEqual(e, { jugadores: {}, siguiente: 1, precio: 25000, maxRecompras: 1, maxAddons: 1, descuento: 0, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
+  assert.deepEqual(cuentas(e), { entradas: 0, recompras: 0, addons: 0, extra: 0, total: 0, recaudado: 0, pozo: 0, porEntrada: null, enJuego: null, vivos: 0, promedio: null, premios: null });
 });
 
 test("cobrar la entrada, recomprar una vez, quedar fuera y volver", () => {
@@ -152,4 +152,22 @@ test("add-on: uno por persona, al precio y con las fichas de una entrada, y se d
   assert.match(error(e, { accion: "addon", jugador: "i3", delta: -1 }), /no tiene add-on/);
   e = toca(e, { accion: "ajustes", maxAddons: 0 }); assert.equal(e.maxAddons, 0);
   assert.match(error(e, { accion: "addon", jugador: "i3", delta: 1 }), /no hay add-on/);
+});
+
+test("lo que sale del pozo (el crupier): el pozo y los premios son lo que queda", () => {
+  let e = toca(inicial(), { accion: "entrada", jugador: "i3", valor: true }, { accion: "recompra", jugador: "i3", delta: 1 }, { accion: "ajustes", descuento: "20000", reparto: [50, 30, 20] });
+  let c = cuentas(e); assert.deepEqual([c.recaudado, c.pozo, c.premios], [50000, 30000, [15000, 9000, 6000]]);
+  assert.equal(e.historial.at(-1).texto, "Ajustes: salen $20.000 del pozo, reparto 50 / 30 / 20");
+  assert.match(error(e, { accion: "ajustes", descuento: -1 }), /sale del pozo/);
+  assert.equal(sano(JSON.parse(JSON.stringify(e))).descuento, 20000);
+  e = toca(e, { accion: "ajustes", descuento: 90000 }); assert.equal(cuentas(e).pozo, 0);
+});
+
+test("reparto de hasta cinco lugares: 45 / 25 / 15 / 10 / 5 de lo que queda después del crupier", () => {
+  let e = toca(inicial(), ...Array.from({ length: 38 }, (_, k) => ({ accion: "agregar", nombre: `Persona ${k}` })));
+  e = toca(e, ...Array.from({ length: 38 }, (_, k) => ({ accion: "entrada", jugador: "m" + (k + 1), valor: true })), { accion: "ajustes", descuento: 100000, reparto: [45, 25, 15, 10, 5] });
+  assert.deepEqual(cuentas(e).premios, [382500, 212500, 127500, 85000, 42500]);   // 38 × $25.000 = $950.000, $850.000 after the dealer
+  assert.match(error(e, { accion: "ajustes", reparto: [40, 20, 15, 10, 10, 5] }), /hasta cinco/);
+  assert.match(error(e, { accion: "ajustes", reparto: [45, 25, 15, 10] }), /suman 100/);
+  e = toca(e, { accion: "ajustes", reparto: [100] }); assert.deepEqual(cuentas(e).premios, [850000]);
 });
