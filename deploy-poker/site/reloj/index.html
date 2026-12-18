@@ -17,21 +17,25 @@
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; background: var(--fondo); color: var(--tinta); transition: background .6s, color .6s; }
   body { font-family: "Ubuntu Sans", system-ui, sans-serif; font-feature-settings: "tnum"; overflow: hidden; -webkit-font-smoothing: antialiased; }
-  main { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto auto; padding: max(3.4vh, 18px) max(3.2vw, 20px); }
+  main { height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; row-gap: 2vh; padding: max(4.4vh, 20px) max(4vw, 24px); }
   .logo { width: min(15vw, 26vh); aspect-ratio: 576 / 112; background: var(--tinta); -webkit-mask: url("/logo.svg") left center / contain no-repeat; mask: url("/logo.svg") left center / contain no-repeat; transition: background .6s; }
   .centro { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 0; }
-  #etiqueta { font-size: min(3.4vw, 5.4vh); font-weight: 500; color: var(--tenue); letter-spacing: .01em; }
-  #tiempo { font-size: min(31vw, 44vh); font-weight: 750; font-stretch: 75%; line-height: .9; letter-spacing: -.01em; margin: .04em 0 .02em; transition: color .4s; }
+  #etiqueta { font-size: min(2.9vw, 4.6vh); font-weight: 500; color: var(--tenue); letter-spacing: .01em; }
+  #tiempo { font-size: min(31vw, 44vh); font-weight: 750; font-stretch: 75%; line-height: .86; letter-spacing: -.01em; margin: .07em 0 .1em; transition: color .4s; }
   #ciegas { font-size: min(12.5vw, 19vh); font-weight: 700; font-stretch: 75%; line-height: 1; }
   html.descanso #ciegas { font-size: min(5vw, 8vh); font-weight: 500; font-stretch: 100%; margin-top: .4em; }
   html.detenido #tiempo { color: var(--tenue); }
-  footer { display: flex; justify-content: space-between; align-items: baseline; gap: 4vw; font-size: min(2.6vw, 4.2vh); font-weight: 500; color: var(--tenue); }
+  .abajo { display: grid; gap: 1.6vh; }
+  footer, .cuentas { display: flex; justify-content: space-between; align-items: baseline; gap: 4vw; font-weight: 500; color: var(--tenue); }
+  footer { font-size: min(2.4vw, 3.9vh); }
+  .cuentas { font-size: min(1.75vw, 2.9vh); }
+  .cuentas:not(:has(p:not(:empty))) { display: none; }
   footer b { font-weight: 700; color: var(--tinta); }
   /* the table, in one quiet line under the footer: how many play, the average stack, the pot. Only counts (GET /api/reloj never has a name),
      and only while the organisers leave it on in the panel */
-  #mesa { font-size: min(1.9vw, 3vh); font-weight: 500; color: var(--tenue); text-align: center; margin-top: 1.3vh; white-space: nowrap; }
-  #mesa:empty, #premios:empty { display: none; }
-  #premios { font-size: min(1.9vw, 3vh); font-weight: 500; color: var(--tenue); text-align: center; margin-top: .6vh; white-space: nowrap; }
+  #mesa, #premios { white-space: nowrap; }
+  #premios { text-align: right; margin-left: auto; }
+  #premios span { white-space: nowrap; }   /* a place and its amount never split over two lines */
   #premios b { font-weight: 600; color: var(--tinta); }
   #mesa b { font-weight: 600; color: var(--tinta); }
   #pista { position: fixed; left: 0; right: 0; bottom: max(1.2vh, 8px); text-align: center; font-size: 13px; color: var(--tenue); opacity: .9; pointer-events: none; transition: opacity .4s; }
@@ -41,7 +45,8 @@
     #etiqueta { font-size: 6vw; } #tiempo { font-size: 30vw; } #ciegas { font-size: 15vw; }
     html.descanso #ciegas { font-size: 6vw; }
     footer { flex-direction: column; align-items: center; gap: 1.2vh; font-size: 4.4vw; text-align: center; }
-    #mesa, #premios { font-size: 3.4vw; margin-top: 2vh; white-space: normal; }
+    .cuentas { flex-direction: column; align-items: center; gap: 1vh; font-size: 3.4vw; text-align: center; }
+    #mesa, #premios { white-space: normal; text-align: center; margin: 0; }
     .logo { width: 34vw; }
   }
   /* Every 3 minutes, for 12 seconds, a yellow sweep crosses the screen and leaves the sheet "Cuánto vale cada ficha": the chips of one entry as the
@@ -68,10 +73,10 @@
   #fichitas { display: flex; gap: min(1.5vw, 2.6vh); }
   #fichitas:empty { display: none; }
   .fi { display: flex; flex-direction: column; align-items: center; gap: .9vh; }
-  .fi .chip { width: min(6.4vw, 11vh); box-shadow: 0 0 0 max(1px, .25vh) rgba(255, 255, 255, .22), 0 .8vh 1.6vh rgba(0, 0, 0, .5); }
-  .fi b { font-size: min(2.2vw, 3.7vh); font-weight: 700; font-stretch: 75%; color: var(--tinta); transition: color .6s; }
-  html.confichas #tiempo { font-size: min(27vw, 37vh); }
-  html.confichas #ciegas { font-size: min(11vw, 16vh); }
+  .fi .chip { width: min(5.2vw, 9vh); box-shadow: 0 0 0 max(1px, .25vh) rgba(255, 255, 255, .22), 0 .8vh 1.6vh rgba(0, 0, 0, .5); }
+  .fi b { font-size: min(1.9vw, 3.2vh); font-weight: 700; font-stretch: 75%; color: var(--tinta); transition: color .6s; }
+  html.confichas #tiempo { font-size: min(25vw, 34vh); }
+  html.confichas #ciegas { font-size: min(9.4vw, 13.4vh); }
   html.descanso.confichas #ciegas { font-size: min(4.6vw, 7.4vh); text-wrap: balance; padding: 0 4vw; }   /* the break's note stays small with the chip row on */
   @media (orientation: portrait) { .arriba { flex-direction: column; align-items: center; gap: 3vh; } #fichitas { flex-wrap: wrap; justify-content: center; gap: 3vw; } .fi .chip { width: 13vw; } .fi b { font-size: 4.4vw; } html.confichas #tiempo { font-size: 28vw; } html.descanso.confichas #ciegas { font-size: 6vw; } }
   /* an entry or a rebuy paid: "DIEGO R. SE SUMA CON 25" over everything, with confetti, for 6 seconds (GET /api/reloj `anuncio`) */
@@ -113,9 +118,10 @@
     <p id="tiempo">&nbsp;</p>
     <p id="ciegas">&nbsp;</p>
   </div>
-  <footer><span id="siguiente"></span><span id="proximo"></span></footer>
-  <p id="mesa"></p>
-  <p id="premios"></p>
+  <div class="abajo">
+    <footer><span id="siguiente"></span><span id="proximo"></span></footer>
+    <div class="cuentas"><p id="mesa"></p><p id="premios"></p></div>
+  </div>
 </main>
 <p id="pista">Clic para pantalla completa y sonido</p>
 <section id="lamina" aria-hidden="true"><div class="logo" role="img" aria-label="Platanus"></div><h2>Cuánto vale cada ficha</h2><div id="fichas"></div><p id="stack"></p></section>
@@ -179,7 +185,7 @@ function pinta() {
   $("proximo").innerHTML = !n.descanso && k < e.niveles.length && k > e.i + 1 ? `Descanso en <b>${enMin(hasta)}</b>` : "";
   const m = estado.mesa, mesa = m ? [`<b>${miles(m.vivos)}</b> jugando`, m.promedio ? `promedio <b>${miles(m.promedio)}</b>` : "", `pozo <b>$${miles(m.pozo)}</b>`].filter(Boolean).join(" · ") : "";
   if (mesa !== mesaHtml) { $("mesa").innerHTML = mesa; mesaHtml = mesa; }
-  const premios = m && m.premios ? m.premios.map((p, k) => `${k + 1}° <b>$${miles(p)}</b>`).join(" · ") : "";   // the split the panel set, of what is left after the dealer
+  const premios = m && m.premios ? m.premios.map((p, k) => `<span>${k + 1}° <b>$${miles(p)}</b></span>`).join(" · ") : "";   // the split the panel set, of what is left after the dealer
   if (premios !== premiosHtml) { $("premios").innerHTML = premios; premiosHtml = premios; }
   escribe($("pago-ciegas"), n.descanso ? "" : `Empezamos con ciegas ${ciegas(n)}`);
   pago(e.pago === "si" || (e.pago !== "no" && antesDe(e, n, resta)));   // the panel can show or hide the QR; "auto" = before the start
