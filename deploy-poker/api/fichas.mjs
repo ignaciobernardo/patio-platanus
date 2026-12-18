@@ -5,15 +5,15 @@
 // Players are keyed `i<id>` for an approved row of `inscripciones` (the name stays in that table and is read when the view is built, so a name
 // corrected there shows here too) and `m<n>` for someone added at the door, whose name is kept here. `siguiente` only grows, so a walk-in taken
 // off the list never hands their key to the next one. An approved person without a record simply has not paid: the first tap makes the record.
-// A record: { nombre (walk-ins only), entrada, recompras, fuera }. The money is counted from the records alone, so someone who paid and was later
+// A record: { nombre (walk-ins only), entrada, recompras, addons, fuera, extra }. An add-on is bought at the break: the same price and stack as an entry. The money is counted from the records alone, so someone who paid and was later
 // taken off the sign-ups still counts in the pot.
-// Settings: `precio` of an entry and of a rebuy (the same), `maxRecompras` per person, `desglose`: one entry's stack as rows { valor, cantidad, color },
+// Settings: `precio` of an entry, a rebuy and an add-on (the same), `maxRecompras` and `maxAddons` per person, `desglose`: one entry's stack as rows { valor, cantidad, color },
 // empty until the organisers write their own chips; `mostrar` the counts on the big screen; `reparto` of the pot in percentages for 1°, 2°, 3°.
 // Every change leaves a line in `historial` ({ t, quien, texto }, newest last, at most HISTORIAL) and counts one more in `n`, which only grows:
 // a panel that gets two answers out of order keeps the newer one.
 
-export const PRECIO = 25_000, HISTORIAL = 200, MAX_JUGADORES = 300, MAX_FICHAS = 20, MAX_RECOMPRAS = 10, MAX_PRECIO = 10_000_000;
-export const inicial = () => ({ jugadores: {}, siguiente: 1, precio: PRECIO, maxRecompras: 1, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
+export const PRECIO = 25_000, HISTORIAL = 200, MAX_JUGADORES = 300, MAX_FICHAS = 20, MAX_RECOMPRAS = 10, MAX_ADDONS = 10, MAX_PRECIO = 10_000_000;
+export const inicial = () => ({ jugadores: {}, siguiente: 1, precio: PRECIO, maxRecompras: 1, maxAddons: 1, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
 
 // a whole number between min and max, from a number or a string of digits (never from true, null or ""), or null
 const entero = (v, min, max) => {
@@ -44,7 +44,8 @@ function registro(r, manual) {
   const nombre = texto(r.nombre, 60); if (manual && !nombre) return null;
   const entrada = r.entrada === true;
   const extra = entrada ? entero(r.extra, 0, MAX_PRECIO) ?? 0 : 0;   // pesos paid for chips apart from entries and rebuys ("+ $" in the panel)
-  return { ...(manual ? { nombre } : {}), entrada, recompras: entrada ? entero(r.recompras, 0, MAX_RECOMPRAS) ?? 0 : 0, fuera: entrada && r.fuera === true, ...(extra ? { extra } : {}) };
+  const addons = entrada ? entero(r.addons, 0, MAX_ADDONS) ?? 0 : 0;
+  return { ...(manual ? { nombre } : {}), entrada, recompras: entrada ? entero(r.recompras, 0, MAX_RECOMPRAS) ?? 0 : 0, ...(addons ? { addons } : {}), fuera: entrada && r.fuera === true, ...(extra ? { extra } : {}) };
 }
 
 // a state read back from the database: a record or a row that does not make sense is dropped, an odd setting goes back to its default
@@ -59,6 +60,7 @@ export function sano(e) {
   return {
     jugadores, siguiente: Math.max(entero(e.siguiente, 1, 1e9) ?? 1, mayor + 1),
     precio: entero(e.precio, 0, MAX_PRECIO) ?? base.precio, maxRecompras: entero(e.maxRecompras, 0, MAX_RECOMPRAS) ?? base.maxRecompras,
+    maxAddons: entero(e.maxAddons, 0, MAX_ADDONS) ?? base.maxAddons,
     desglose: (Array.isArray(e.desglose) ? e.desglose : []).slice(0, MAX_FICHAS).map(ficha).filter(Boolean),
     mostrar: e.mostrar !== false, reparto: reparto(e.reparto) ?? [], historial, n: entero(e.n, 0, Number.MAX_SAFE_INTEGER) ?? 0,
   };
@@ -73,14 +75,15 @@ export function fichasPor(e, monto) {
 }
 export function cuentas(e) {
   const r = Object.values(e.jugadores);
-  const entradas = r.filter(x => x.entrada).length, recompras = r.reduce((s, x) => s + (x.entrada ? x.recompras : 0), 0), total = entradas + recompras;
+  const entradas = r.filter(x => x.entrada).length, recompras = r.reduce((s, x) => s + (x.entrada ? x.recompras : 0), 0);
+  const addons = r.reduce((s, x) => s + (x.entrada ? x.addons || 0 : 0), 0), total = entradas + recompras + addons;   // each one: a price paid, a stack handed
   const extra = r.reduce((s, x) => s + (x.entrada ? x.extra || 0 : 0), 0);
   const pozo = total * e.precio + extra, vivos = r.filter(x => x.entrada && !x.fuera).length;
   const porEntrada = e.desglose.length ? e.desglose.reduce((s, f) => s + f.valor * f.cantidad, 0) : null;
   const enJuego = porEntrada === null ? null : total * porEntrada + fichasPor(e, extra);
   let premios = null;
   if (e.reparto.length) { premios = e.reparto.map(p => Math.floor(pozo * p / 100)); premios[0] += pozo - premios.reduce((s, x) => s + x, 0); }   // what rounding leaves goes to 1°
-  return { entradas, recompras, extra, total, pozo, porEntrada, enJuego, vivos, promedio: enJuego === null || !vivos ? null : Math.round(enJuego / vivos), premios };
+  return { entradas, recompras, addons, extra, total, pozo, porEntrada, enJuego, vivos, promedio: enJuego === null || !vivos ? null : Math.round(enJuego / vivos), premios };
 }
 
 // an organiser's tap → the new state, or { error }. `quien` is who did it (for the history), `ahora` the time (ms) so the tests can choose it,
@@ -93,12 +96,13 @@ export function aplicaFichas(e, b, quien, ahora, inscritos = {}) {
   const r = r0 || { entrada: false, recompras: 0, fuera: false }, nombre = r.nombre || (esClave(j) && inscritos[j]) || "Alguien";
   const pon = (nuevo, linea) => anota({ ...e, jugadores: { ...e.jugadores, [j]: nuevo } }, `${nombre} ${linea}`);
   const accion = b?.accion;
-  if (["entrada", "recompra", "monto", "fuera", "quitar"].includes(accion) && !existe) return { error: "Esa persona no está en la lista." };
+  if (["entrada", "recompra", "addon", "monto", "fuera", "quitar"].includes(accion) && !existe) return { error: "Esa persona no está en la lista." };
   switch (accion) {
     case "entrada": {
       if (typeof b.valor !== "boolean") return { error: "Falta decir si pagó." };
       if (r.entrada === b.valor) return e;
       if (!b.valor && r.recompras) return { error: `${nombre} tiene una recompra: deshazla primero.` };
+      if (!b.valor && r.addons) return { error: `${nombre} tiene un add-on: deshazlo primero.` };
       if (!b.valor && r.extra) return { error: `${nombre} compró fichas aparte: deshaz eso primero.` };
       return pon({ ...r, entrada: b.valor, recompras: 0, fuera: false }, b.valor ? "pagó la entrada" : "ya no tiene la entrada pagada");
     }
@@ -111,6 +115,17 @@ export function aplicaFichas(e, b, quien, ahora, inscritos = {}) {
       }
       if (!r.recompras) return { error: `${nombre} no tiene recompras.` };
       return pon({ ...r, recompras: r.recompras - 1 }, "ya no tiene esa recompra");
+    }
+    case "addon": {                                            // the stack bought at the break; whoever has one is playing
+      if (b.delta !== 1 && b.delta !== -1) return { error: "Un add-on se suma o se resta de a uno." };
+      const n = r.addons || 0, { addons: _, ...resto } = r;
+      if (b.delta === 1) {
+        if (!r.entrada) return { error: `${nombre} todavía no paga la entrada.` };
+        if (n >= e.maxAddons) return { error: e.maxAddons ? `${nombre} ya hizo ${e.maxAddons === 1 ? "su add-on" : `sus ${e.maxAddons} add-ons`}.` : "Esta noche no hay add-on." };
+        return pon({ ...resto, addons: n + 1, fuera: false }, "hizo el add-on");
+      }
+      if (!n) return { error: `${nombre} no tiene add-on.` };
+      return pon({ ...resto, ...(n > 1 ? { addons: n - 1 } : {}) }, "ya no tiene ese add-on");
     }
     case "monto": {                                            // chips bought for an amount that is not a whole entry: counted in the pot and the chips
       const m = entero(b.monto, -MAX_PRECIO, MAX_PRECIO); if (!m) return { error: "Escribe cuánto pagó, en pesos." };
@@ -150,6 +165,11 @@ export function aplicaFichas(e, b, quien, ahora, inscritos = {}) {
         const v = entero(b.maxRecompras, 0, MAX_RECOMPRAS); if (v === null) return { error: "Revisa las recompras por persona." };
         if (Object.values(e.jugadores).some(x => x.recompras > v)) return { error: "Alguien ya tiene más recompras que eso." };
         if (v !== e.maxRecompras) { f.maxRecompras = v; cambios.push(`${v} ${v === 1 ? "recompra" : "recompras"} por persona`); }
+      }
+      if (b.maxAddons !== undefined) {
+        const v = entero(b.maxAddons, 0, MAX_ADDONS); if (v === null) return { error: "Revisa los add-ons por persona." };
+        if (Object.values(e.jugadores).some(x => (x.addons || 0) > v)) return { error: "Alguien ya tiene más add-ons que eso." };
+        if (v !== e.maxAddons) { f.maxAddons = v; cambios.push(`${v} ${v === 1 ? "add-on" : "add-ons"} por persona`); }
       }
       if (b.desglose !== undefined) {
         if (!Array.isArray(b.desglose) || b.desglose.length > MAX_FICHAS) return { error: "Revisa las fichas." };

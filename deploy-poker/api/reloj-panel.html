@@ -67,7 +67,7 @@
   #jugadores { list-style: none; padding: 0; display: grid; gap: 2px; }
   #jugadores li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3px 0 3px 10px; border-radius: 6px; }
   #jugadores li.manual:not(.pagado) { grid-template-columns: minmax(0, 1fr) auto auto; }
-  #jugadores li.pagado { grid-template-columns: minmax(0, 1fr) 112px 116px 64px 84px; }
+  #jugadores li.pagado { grid-template-columns: minmax(0, 1fr) 100px 112px 100px 60px 80px; }
   #calculadora { background: #1d1b0b; border-radius: 8px; padding: 12px 14px; margin: 14px 0 6px; }
   #calculadora label { display: block; font-weight: 600; margin-bottom: 8px; }
   #calc-fichas { margin: 10px 0 0; font-size: 18px; line-height: 1.4; } #calc-fichas b { color: var(--tinta); } #calc-fichas small { display: block; color: var(--tenue); font-size: 13px; margin-top: 4px; }
@@ -103,6 +103,7 @@
   .total { margin-top: 10px; font-size: 15px; } .total b { color: var(--tinta); }
   .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .campos.tres { grid-template-columns: repeat(3, 1fr); margin-top: 10px; }
+  #ajustes .campos.tres:first-of-type { margin-top: 0; align-items: end; }
   .campos label { display: grid; gap: 4px; font-size: 13px; color: var(--tenue); }
   .campos input { font-size: 16px; }
   .separar { margin-top: 18px; }
@@ -116,10 +117,10 @@
   #historial span { color: var(--tenue); }
   @media (max-width: 560px) {
     .cifras { display: grid; grid-template-columns: repeat(3, max-content); gap: 8px 26px; } .cifras b { font-size: 30px; }
-    #jugadores li.pagado { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 8px 0 6px; }
+    #jugadores li.pagado { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 8px 0 6px; }
     #jugadores li.pagado .nombre { grid-column: 1 / -1; padding-left: 10px; }
     #jugadores li:not(.pagado) { padding-left: 10px; }
-    #jugadores button { padding: 0 8px; }
+    #jugadores button { padding: 0 2px; font-size: 13.5px; white-space: nowrap; }
     #desglose input.valor { max-width: 74px; } #desglose input.cantidad { max-width: 58px; }
   }
   @media (max-width: 560px) {
@@ -215,9 +216,10 @@
 
       <div id="ajustes">
         <h3>Precio y premios</h3>
-        <div class="campos">
-          <label>Entrada y recompra ($) <input id="precio" inputmode="numeric"></label>
+        <div class="campos tres">
+          <label>Entrada, recompra y add-on ($) <input id="precio" inputmode="numeric"></label>
           <label>Recompras por persona <input id="max-recompras" inputmode="numeric"></label>
+          <label>Add-ons por persona <input id="max-addons" inputmode="numeric"></label>
         </div>
         <div class="campos tres">
           <label>1° (%) <input data-lugar="0" inputmode="numeric"></label>
@@ -382,7 +384,7 @@ async function mandaFichas(cuerpo, id) {                       // → true when 
 
 function pintaCifras(c) {
   const cifra = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`;
-  escribe("cifras", cifra(c.vivos, "jugando") + cifra(c.entradas, c.entradas === 1 ? "entrada" : "entradas") + cifra(c.recompras, c.recompras === 1 ? "recompra" : "recompras")
+  escribe("cifras", cifra(c.vivos, "jugando") + cifra(c.entradas, c.entradas === 1 ? "entrada" : "entradas") + cifra(c.recompras, c.recompras === 1 ? "recompra" : "recompras") + cifra(c.addons, c.addons === 1 ? "add-on" : "add-ons")
     + cifra(pesos(c.pozo), "pozo") + cifra(c.promedio === null ? "—" : miles(c.promedio), "promedio"));
 }
 
@@ -400,7 +402,10 @@ function filaJugador(j) {
   const tope = j.recompras >= max;
   const recompra = max === 0 ? boton("recompra", "tope", "Sin recompra", " disabled")
     : boton("recompra", tope ? "tope" : "", tope ? (j.recompras === 1 ? "Recompró" : `Recompró ${j.recompras}`) : j.recompras ? `Recompra ${j.recompras + 1}` : "Recompra");
-  return `<li data-j="${j.id}" class="${clases}">${nombre}${boton("entrada", "pago", "Pagó")}${recompra}${boton("monto", "", "+ $", ' aria-label="Comprar fichas por un monto"')}${boton("fuera", "leve", j.fuera ? "Volver" : "Fuera")}</li>`;
+  const maxA = vista.maxAddons ?? 1, na = j.addons || 0, topeA = na >= maxA;
+  const addon = maxA === 0 ? boton("addon", "tope", "Sin add-on", " disabled")
+    : boton("addon", topeA ? "tope" : "", topeA ? (na === 1 ? "Add-on ✓" : `Add-on ×${na}`) : na ? `Add-on ${na + 1}` : "Add-on");
+  return `<li data-j="${j.id}" class="${clases}">${nombre}${boton("entrada", "pago", "Pagó")}${recompra}${addon}${boton("monto", "", "+ $", ' aria-label="Comprar fichas por un monto"')}${boton("fuera", "leve", j.fuera ? "Volver" : "Fuera")}</li>`;
 }
 function pintaJugadores() {
   const ahora = Date.now(), porId = new Map(vista.jugadores.map(j => [j.id, j]));
@@ -445,9 +450,9 @@ function pintaSeparar() {                                      // from the input
 }
 
 function pintaAjustes() {
-  const v = vista, firma = JSON.stringify([v.precio, v.maxRecompras, v.reparto]);
+  const v = vista, firma = JSON.stringify([v.precio, v.maxRecompras, v.maxAddons, v.reparto]);
   if (pintado.get("ajustes") !== firma && !tecleando("#ajustes input")) {
-    $("precio").value = miles(v.precio); $("max-recompras").value = v.maxRecompras;
+    $("precio").value = miles(v.precio); $("max-recompras").value = v.maxRecompras; $("max-addons").value = v.maxAddons ?? 1;
     document.querySelectorAll("[data-lugar]").forEach(i => { i.value = v.reparto[+i.dataset.lugar] ?? ""; });
     pintado.set("ajustes", firma);
   }
@@ -471,6 +476,7 @@ $("jugadores").addEventListener("click", ev => {
   armado = null;
   if (h === "entrada") return !j.entrada ? mandaFichas({ accion: "entrada", jugador: id, valor: true }, id) : segunda ? mandaFichas({ accion: "entrada", jugador: id, valor: false }, id) : arma();
   if (h === "recompra") return j.recompras < vista.maxRecompras ? mandaFichas({ accion: "recompra", jugador: id, delta: 1 }, id) : segunda ? mandaFichas({ accion: "recompra", jugador: id, delta: -1 }, id) : arma();
+  if (h === "addon") return (j.addons || 0) < (vista.maxAddons ?? 1) ? mandaFichas({ accion: "addon", jugador: id, delta: 1 }, id) : segunda ? mandaFichas({ accion: "addon", jugador: id, delta: -1 }, id) : arma();
   if (h === "fuera") return mandaFichas({ accion: "fuera", jugador: id, valor: !j.fuera }, id);
   if (h === "monto") { montoDe = id; $("monto-valor").value = ""; pintaMonto(); $("monto-valor").focus(); return; }
   if (h === "quitar") return segunda ? mandaFichas({ accion: "quitar", jugador: id }, id) : arma();
@@ -548,6 +554,7 @@ $("agrega-ficha").addEventListener("click", () => { $("desglose").insertAdjacent
 $("bolsas").addEventListener("input", () => { bolsasPropias = $("bolsas").value.trim() !== ""; pintaSeparar(); });
 
 $("precio").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", precio: num($("precio").value) }); });
+$("max-addons").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", maxAddons: num($("max-addons").value) }); });
 $("max-recompras").addEventListener("change", () => { pintado.delete("ajustes"); mandaFichas({ accion: "ajustes", maxRecompras: num($("max-recompras").value) }); });
 document.querySelectorAll("[data-lugar]").forEach(i => i.addEventListener("change", () => {   // the split goes when all three are written, or all three are empty
   const p = [...document.querySelectorAll("[data-lugar]")].map(x => num(x.value));

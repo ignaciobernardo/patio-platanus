@@ -671,12 +671,16 @@ test("entradas y recompras: solo un admin, desde el mismo sitio; la pantalla rec
   assert.equal((await (await fetch(base + "/api/reloj")).json()).anuncio.texto, "Rosa F. recompra con 25");
   const otra = await fichas({ accion: "recompra", jugador: k, delta: 1 }); assert.equal(otra.status, 422);
   const malo = await otra.json(); assert.match(malo.error, /ya hizo su recompra/); assert.ok(Array.isArray(malo.jugadores));   // with the view, so the panel shows the truth
+  await fichas({ accion: "addon", jugador: k, delta: 1 });
+  assert.equal((await (await fetch(base + "/api/reloj")).json()).anuncio.texto, "Rosa F. hace addon con 25");
+  v = await vista(); assert.equal(v.maxAddons, 1); assert.equal(v.cuentas.addons, 1); assert.equal(v.jugadores.find(j => j.id === k).addons, 1);
+  await fichas({ accion: "addon", jugador: k, delta: -1 });
   await fichas({ accion: "ajustes", desglose: [{ valor: 25, cantidad: 8, color: "blanca" }, { valor: 100, cantidad: 8 }] });
   await fichas({ accion: "fuera", jugador: tomas.id, valor: true });
   v = await vista();
   assert.deepEqual([v.cuentas.entradas, v.cuentas.recompras, v.cuentas.pozo, v.cuentas.porEntrada, v.cuentas.vivos, v.cuentas.promedio], [2, 1, 75000, 1000, 1, 3000]);
   const pantalla = await fetch(base + "/api/reloj"), texto = await pantalla.clone().text();
-  assert.deepEqual((await pantalla.json()).mesa, { vivos: 1, entradas: 2, recompras: 1, pozo: 75000, promedio: 3000 });
+  assert.deepEqual((await pantalla.json()).mesa, { vivos: 1, entradas: 2, recompras: 1, addons: 0, pozo: 75000, promedio: 3000 });
   assert.doesNotMatch(texto, /Fichas Mora|de la Puerta|fichas@/);   // never a full name or an address: only the confetti line's first name and initial
   await fichas({ accion: "ajustes", mostrar: false });
   const oculto = await (await fetch(base + "/api/reloj")).json();

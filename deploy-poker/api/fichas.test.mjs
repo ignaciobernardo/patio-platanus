@@ -10,8 +10,8 @@ const error = (e, b) => aplicaFichas(e, b, QUIEN, T0, INSCRITOS).error;
 
 test("al empezar: nadie pagó, $25.000, una recompra, sin fichas escritas, se muestra en la pantalla", () => {
   const e = inicial();
-  assert.deepEqual(e, { jugadores: {}, siguiente: 1, precio: 25000, maxRecompras: 1, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
-  assert.deepEqual(cuentas(e), { entradas: 0, recompras: 0, extra: 0, total: 0, pozo: 0, porEntrada: null, enJuego: null, vivos: 0, promedio: null, premios: null });
+  assert.deepEqual(e, { jugadores: {}, siguiente: 1, precio: 25000, maxRecompras: 1, maxAddons: 1, desglose: [], mostrar: true, reparto: [], historial: [], n: 0 });
+  assert.deepEqual(cuentas(e), { entradas: 0, recompras: 0, addons: 0, extra: 0, total: 0, pozo: 0, porEntrada: null, enJuego: null, vivos: 0, promedio: null, premios: null });
 });
 
 test("cobrar la entrada, recomprar una vez, quedar fuera y volver", () => {
@@ -133,4 +133,23 @@ test("comprar fichas por un monto: a la tasa de la entrada, suma al pozo y a las
   assert.match(error(e, { accion: "monto", jugador: "i3", monto: 0 }), /Escribe/);
   e = toca(e, { accion: "monto", jugador: "i3", monto: -5000 });
   assert.deepEqual(e.jugadores.i3, { entrada: true, recompras: 0, fuera: false }); assert.equal(cuentas(e).pozo, 25000);
+});
+
+test("add-on: uno por persona, al precio y con las fichas de una entrada, y se deshace", () => {
+  let e = toca(inicial(), { accion: "ajustes", desglose: [{ valor: 1000, cantidad: 20 }] });
+  assert.match(error(e, { accion: "addon", jugador: "i3", delta: 1 }), /todavía no paga/);
+  e = toca(e, { accion: "entrada", jugador: "i3", valor: true }, { accion: "recompra", jugador: "i3", delta: 1 }, { accion: "addon", jugador: "i3", delta: 1 });
+  assert.deepEqual(e.jugadores.i3, { entrada: true, recompras: 1, addons: 1, fuera: false });
+  assert.equal(e.historial.at(-1).texto, "Ana Pérez hizo el add-on");
+  let c = cuentas(e); assert.deepEqual([c.entradas, c.recompras, c.addons, c.total, c.pozo, c.enJuego], [1, 1, 1, 3, 75000, 60000]);
+  assert.match(error(e, { accion: "addon", jugador: "i3", delta: 1 }), /ya hizo su add-on/);
+  assert.match(error(e, { accion: "addon", jugador: "i3", delta: 2 }), /de a uno/);
+  assert.match(error(e, { accion: "entrada", jugador: "i3", valor: false }), /tiene una recompra|tiene un add-on/);
+  assert.match(error(e, { accion: "ajustes", maxAddons: 0 }), /más add-ons/);
+  assert.equal(sano(JSON.parse(JSON.stringify(e))).jugadores.i3.addons, 1);
+  e = toca(e, { accion: "addon", jugador: "i3", delta: -1 }, { accion: "recompra", jugador: "i3", delta: -1 });
+  assert.deepEqual(e.jugadores.i3, { entrada: true, recompras: 0, fuera: false }); assert.equal(cuentas(e).pozo, 25000);
+  assert.match(error(e, { accion: "addon", jugador: "i3", delta: -1 }), /no tiene add-on/);
+  e = toca(e, { accion: "ajustes", maxAddons: 0 }); assert.equal(e.maxAddons, 0);
+  assert.match(error(e, { accion: "addon", jugador: "i3", delta: 1 }), /no hay add-on/);
 });

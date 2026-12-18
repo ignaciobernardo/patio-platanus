@@ -32,7 +32,7 @@
 // Entries and rebuys (fichas.mjs), in the same panel below the clock: who paid the buy-in at the door, who bought back in, who is out, and one
 // entry's chip stack. GET /admin/api/fichas is the panel's view: the approved people (names read from `inscripciones`) and the walk-ins, each with
 // their record, the totals and the last changes; POST /admin/api/fichas { accion, … } changes it and answers with the same view. One row in the
-// table `fichas`. GET /api/reloj carries counts of it (`mesa`: playing, entries, rebuys, pot, average stack) while the organisers leave it on
+// table `fichas`. GET /api/reloj carries counts of it (`mesa`: playing, entries, rebuys, add-ons, pot, average stack) while the organisers leave it on
 // and someone has paid, the chips of one entry, and for 15 seconds after an entry or a rebuy the confetti line `anuncio` (the organisers asked
 // for it on the screen): first name and last initial only, never a full name or an address, and the server stops sending it after 15 seconds.
 // Env: PORT (8145), DB_PATH (./data/inscripciones.db), CORS_ORIGIN (local development only), INSECURE_COOKIE=1 (local http only),
@@ -298,9 +298,10 @@ let anuncio = null, anuncios = 0;
 const corto = nombre => { const p = String(nombre).trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[1][0].toUpperCase()}.` : p[0] || "Alguien"; };
 function anuncia(antes, e, jugador, nombre) {
   const a = antes.jugadores[jugador], d = e.jugadores[jugador]; if (!d) return;
-  const extra = (d.extra || 0) - (a?.extra || 0), tipo = d.entrada && !a?.entrada ? "entrada" : (d.recompras || 0) > (a?.recompras || 0) || extra > 0 ? "recompra" : null;
+  const extra = (d.extra || 0) - (a?.extra || 0), tipo = d.entrada && !a?.entrada ? "entrada" : (d.addons || 0) > (a?.addons || 0) ? "addon"
+    : (d.recompras || 0) > (a?.recompras || 0) || extra > 0 ? "recompra" : null;
   const monto = tipo === "recompra" && extra > 0 ? extra : e.precio, lucas = monto % 1000 ? "$" + String(monto).replace(/\B(?=(\d{3})+(?!\d))/g, ".") : String(monto / 1000);
-  if (tipo) anuncio = { id: ++anuncios, tipo, texto: `${corto(nombre)} ${tipo === "entrada" ? "se suma" : "recompra"} con ${lucas}`, hasta: Date.now() + 15e3 };
+  if (tipo) anuncio = { id: ++anuncios, tipo, texto: `${corto(nombre)} ${tipo === "entrada" ? "se suma" : tipo === "addon" ? "hace addon" : "recompra"} con ${lucas}`, hasta: Date.now() + 15e3 };
 }
 const relojPublico = (ahora = Date.now()) => {
   const mesa = mesaPublica(), fichas = leeFichas().desglose.map(f => ({ ...f })).sort((x, y) => x.valor - y.valor);
@@ -310,11 +311,11 @@ const relojPublico = (ahora = Date.now()) => {
 const leeFichas = () => { const f = db.prepare("SELECT estado FROM fichas WHERE id = 1").get(); try { return sanoFichas(f ? JSON.parse(f.estado) : null); } catch { return sanoFichas(null); } };
 const guardaFichas = e => db.prepare("INSERT INTO fichas (id, estado) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET estado = excluded.estado").run(JSON.stringify(e));
 const aprobadosFichas = db.prepare("SELECT id, nombre, asistencia, llego, origen FROM inscripciones WHERE estado = 'aprobado' AND eliminado = '' ORDER BY id");
-function mesaPublica() { const e = leeFichas(), c = cuentas(e); return e.mostrar && c.entradas ? { vivos: c.vivos, entradas: c.entradas, recompras: c.recompras, pozo: c.pozo, promedio: c.promedio } : null; }
+function mesaPublica() { const e = leeFichas(), c = cuentas(e); return e.mostrar && c.entradas ? { vivos: c.vivos, entradas: c.entradas, recompras: c.recompras, addons: c.addons, pozo: c.pozo, promedio: c.promedio } : null; }
 // the panel's view: every approved person, with their record or none yet, then the walk-ins; and someone who paid and has since left the approved
 // list (un-approved, deleted) stays too, because their money is in the pot. The same list gives aplicaFichas the names it may act on.
 function vistaFichas(e = leeFichas()) {
-  const jugadores = [], vistos = new Set(), nada = { entrada: false, recompras: 0, fuera: false };
+  const jugadores = [], vistos = new Set(), nada = { entrada: false, recompras: 0, addons: 0, fuera: false };
   for (const f of aprobadosFichas.all()) {                   // a walk-in added from the admin's door view is an approved row with origen 'puerta'; `llego` is the door's check-in
     const k = "i" + f.id; vistos.add(k);
     jugadores.push({ id: k, ...nada, ...e.jugadores[k], nombre: f.nombre, asistencia: f.asistencia, llego: !!f.llego, puerta: f.origen === "puerta" });
@@ -324,8 +325,8 @@ function vistaFichas(e = leeFichas()) {
     if (k[0] === "m") jugadores.push({ id: k, ...r, manual: true, asistencia: "" });
     else if (r.entrada) jugadores.push({ id: k, ...r, nombre: porId.get(+k.slice(1))?.nombre || `Inscripción ${k.slice(1)}`, asistencia: "", fueraDeLista: true });
   }
-  const { precio, maxRecompras, desglose, mostrar, reparto, n } = e;
-  return { n, precio, maxRecompras, desglose, mostrar, reparto, jugadores, cuentas: cuentas(e), historial: e.historial.slice(-10).reverse() };
+  const { precio, maxRecompras, maxAddons, desglose, mostrar, reparto, n } = e;
+  return { n, precio, maxRecompras, maxAddons, desglose, mostrar, reparto, jugadores, cuentas: cuentas(e), historial: e.historial.slice(-10).reverse() };
 }
 const PANEL_RELOJ = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "reloj-panel.html"), "utf8");
 async function mandaCalendario(id) {                           // → 'enviado' | 'fallo' | 'apagado' | 'nada'. The invitation once a person confirms, once per person
